@@ -5,6 +5,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -38,22 +42,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.local.DebtRecordEntity
 import com.example.data.local.PersonalTransactionEntity
 import com.example.data.local.SavingsRecordEntity
 import com.example.data.local.WorkEntryEntity
 import com.example.domain.model.HisabDate
+import com.example.domain.model.RecentActivityItem
 import com.example.domain.model.TransactionType
 import com.example.ui.components.HisabIcons
 import com.example.ui.i18n.LocalStrings
@@ -85,7 +97,9 @@ fun MyHisabApp(viewModel: HisabViewModel) {
   val strings = stringsFor(state.language)
 
   var currentSection by rememberSaveable { mutableStateOf(MainSection.DASHBOARD) }
+  var personalSubTab by rememberSaveable { mutableIntStateOf(0) }
   var showSettings by rememberSaveable { mutableStateOf(false) }
+  var showHistory by rememberSaveable { mutableStateOf(false) }
 
   // Modal Dialog States
   var showPersonalDialog by remember { mutableStateOf(false) }
@@ -242,6 +256,27 @@ fun MyHisabApp(viewModel: HisabViewModel) {
       Triple(MainSection.REPORTS, strings.navReports, HisabIcons.ReportsFilled to HisabIcons.ReportsOutlined),
     )
 
+  val openRecentActivity: (RecentActivityItem) -> Unit = { item ->
+    when (item) {
+      is RecentActivityItem.PersonalEntry -> {
+        val tx = state.allPersonalTransactions.firstOrNull { it.id == item.id }
+        if (tx != null) {
+          editingPersonalTx = tx
+          showPersonalDialog = true
+        }
+      }
+      is RecentActivityItem.WorkRecord -> {
+        val entry = state.allWorkEntries.firstOrNull { it.id == item.id }
+        if (entry != null) {
+          editingWorkEntry = entry
+          showWorkDialog = true
+        }
+      }
+    }
+  }
+
+  val isSecondaryScreen = showSettings || showHistory
+
   MyHisabTheme(themeMode = state.themeMode, language = state.language) {
     CompositionLocalProvider(LocalStrings provides strings) {
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -253,36 +288,89 @@ fun MyHisabApp(viewModel: HisabViewModel) {
           topBar = {
             TopAppBar(
               title = {
-                Column {
-                  Text(
-                    text = if (showSettings) strings.settingsTitle else strings.appName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                  )
-                  if (!showSettings) {
+                when {
+                  showSettings -> {
                     Text(
-                      text = strings.offlineBadge,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      text = strings.settingsTitle,
+                      style = MaterialTheme.typography.titleLarge,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
+                  }
+                  showHistory -> {
+                    Text(
+                      text = strings.allTransactionsTitle,
+                      style = MaterialTheme.typography.titleLarge,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  else -> {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      modifier = Modifier.testTag("branded_app_header"),
+                    ) {
+                      Image(
+                        painter = painterResource(id = R.drawable.ic_my_hisab_logo_1796838194312),
+                        contentDescription = strings.appName,
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                          Modifier.size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                              1.dp,
+                              MaterialTheme.colorScheme.outlineVariant,
+                              RoundedCornerShape(10.dp),
+                            ),
+                      )
+                      Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                          text = strings.appName,
+                          style = MaterialTheme.typography.titleMedium,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                          text = strings.appSubtitle,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
                   }
                 }
               },
               navigationIcon = {
-                if (showSettings) {
-                  IconButton(
-                    onClick = { showSettings = false },
-                    modifier = Modifier.testTag("settings_back_button"),
-                  ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                when {
+                  showSettings -> {
+                    IconButton(
+                      onClick = { showSettings = false },
+                      modifier = Modifier.testTag("settings_back_button"),
+                    ) {
+                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    }
+                  }
+                  showHistory -> {
+                    IconButton(
+                      onClick = { showHistory = false },
+                      modifier = Modifier.testTag("history_back_button"),
+                    ) {
+                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    }
                   }
                 }
               },
               actions = {
-                if (!showSettings) {
+                if (!isSecondaryScreen) {
                   IconButton(
                     onClick = { showSettings = true },
-                    modifier = Modifier.testTag("top_settings_button"),
+                    modifier = Modifier.size(48.dp).testTag("top_settings_button"),
                   ) {
                     Icon(Icons.Default.Settings, contentDescription = strings.settingsTitle)
                   }
@@ -296,7 +384,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
             )
           },
           bottomBar = {
-            if (!showSettings && !useNavRail) {
+            if (!isSecondaryScreen && !useNavRail) {
               NavigationBar {
                 navItems.forEach { (section, label, icons) ->
                   val selected = currentSection == section
@@ -309,7 +397,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                         contentDescription = label,
                       )
                     },
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("nav_${section.name.lowercase()}"),
                   )
                 }
@@ -317,7 +405,13 @@ fun MyHisabApp(viewModel: HisabViewModel) {
             }
           },
           floatingActionButton = {
-            if (!showSettings && (currentSection == MainSection.PERSONAL || currentSection == MainSection.WORK)) {
+            // Show FAB only on Personal Ledger (sub-tab 1) and Work screen so it never overlaps
+            // Debt Payment buttons or Overview/Savings action cards.
+            val showFab =
+              !isSecondaryScreen &&
+                ((currentSection == MainSection.PERSONAL && personalSubTab == 1) ||
+                  currentSection == MainSection.WORK)
+            if (showFab) {
               FloatingActionButton(
                 onClick = {
                   when (currentSection) {
@@ -343,7 +437,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
           },
         ) { innerPadding ->
           Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (!showSettings && useNavRail) {
+            if (!isSecondaryScreen && useNavRail) {
               NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                 Spacer(Modifier.height(12.dp))
                 navItems.forEach { (section, label, icons) ->
@@ -357,137 +451,143 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                         contentDescription = label,
                       )
                     },
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("rail_${section.name.lowercase()}"),
                   )
                 }
               }
             }
 
-            if (showSettings) {
-              SettingsBackupScreen(
-                state = state,
-                onBack = { showSettings = false },
-                onLanguageChange = viewModel::setLanguage,
-                onThemeModeChange = viewModel::setThemeMode,
-                onWeeklyOffDayChange = viewModel::setWeeklyOffDay,
-                onBenefitsRateChange = viewModel::setBenefitsRateBps,
-                onAddCustomCategory = { showCustomCategoryDialog = true },
-                onDeleteCustomCategory = viewModel::deleteCustomCategory,
-                onExportJsonBackup = {
-                  exportJsonLauncher.launch("my_hisab_backup_${HisabDate.today().toIso()}.json")
-                },
-                onBackupToFolder = { backupToFolderLauncher.launch(null) },
-                onImportJsonBackup = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
-                onExportMonthlyPdf = triggerMonthlyPdf,
-                onExportPersonalCsv = triggerPersonalCsv,
-                onExportWorkCsv = triggerWorkCsv,
-                modifier = Modifier.weight(1f),
-              )
-            } else {
-              when (currentSection) {
-                MainSection.DASHBOARD ->
-                  DashboardScreen(
-                    state = state,
-                    onPreviousMonth = viewModel::previousMonth,
-                    onNextMonth = viewModel::nextMonth,
-                    onSelectMonthYear = viewModel::selectMonthYear,
-                    onQuickAddPersonal = {
-                      editingPersonalTx = null
-                      initialPersonalTxType = TransactionType.EXPENSE
-                      showPersonalDialog = true
-                    },
-                    onQuickAddWork = {
-                      editingWorkEntry = null
-                      showWorkDialog = true
-                    },
-                    onEditMonthlyBudget = { showBudgetDialog = true },
-                    onExportMonthlyPdf = triggerMonthlyPdf,
-                    onNavigatePersonal = { currentSection = MainSection.PERSONAL },
-                    onNavigateWork = { currentSection = MainSection.WORK },
-                    onNavigateReports = { currentSection = MainSection.REPORTS },
-                    modifier = Modifier.weight(1f),
-                  )
+            when {
+              showSettings -> {
+                SettingsBackupScreen(
+                  state = state,
+                  onBack = { showSettings = false },
+                  onLanguageChange = viewModel::setLanguage,
+                  onThemeModeChange = viewModel::setThemeMode,
+                  onWeeklyOffDayChange = viewModel::setWeeklyOffDay,
+                  onBenefitsRateChange = viewModel::setBenefitsRateBps,
+                  onAddCustomCategory = { showCustomCategoryDialog = true },
+                  onDeleteCustomCategory = viewModel::deleteCustomCategory,
+                  onExportJsonBackup = {
+                    exportJsonLauncher.launch("my_hisab_backup_${HisabDate.today().toIso()}.json")
+                  },
+                  onBackupToFolder = { backupToFolderLauncher.launch(null) },
+                  onImportJsonBackup = { importJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                  onExportMonthlyPdf = triggerMonthlyPdf,
+                  onExportPersonalCsv = triggerPersonalCsv,
+                  onExportWorkCsv = triggerWorkCsv,
+                  modifier = Modifier.weight(1f),
+                )
+              }
 
-                MainSection.PERSONAL ->
-                  PersonalScreen(
-                    state = state,
-                    onPreviousMonth = viewModel::previousMonth,
-                    onNextMonth = viewModel::nextMonth,
-                    onSelectMonthYear = viewModel::selectMonthYear,
-                    onSearchQueryChange = viewModel::updateSearchQuery,
-                    onTypeFilterChange = viewModel::setTypeFilter,
-                    onCategoryFilterChange = viewModel::setCategoryFilter,
-                    onDateFilterChange = viewModel::setExactDateFilter,
-                    onClearFilters = viewModel::clearPersonalFilters,
-                    onAddTransaction = { txType ->
-                      editingPersonalTx = null
-                      initialPersonalTxType = txType
-                      showPersonalDialog = true
-                    },
-                    onEditTransaction = { tx ->
-                      editingPersonalTx = tx
-                      showPersonalDialog = true
-                    },
-                    onDeleteTransaction = viewModel::deletePersonalTransaction,
-                    onEditMonthlyBudget = { showBudgetDialog = true },
-                    onAddSavings = {
-                      editingSavings = null
-                      showSavingsDialog = true
-                    },
-                    onEditSavings = { rec ->
-                      editingSavings = rec
-                      showSavingsDialog = true
-                    },
-                    onDeleteSavings = viewModel::deleteSavingsRecord,
-                    onAddDebt = {
-                      editingDebt = null
-                      showDebtDialog = true
-                    },
-                    onEditDebt = { d ->
-                      editingDebt = d
-                      showDebtDialog = true
-                    },
-                    onRecordDebtPayment = { d -> payingDebt = d },
-                    onToggleDebtSettled = viewModel::toggleDebtSettled,
-                    onDeleteDebt = viewModel::deleteDebt,
-                    modifier = Modifier.weight(1f),
-                  )
+              showHistory -> {
+                TransactionHistoryScreen(
+                  state = state,
+                  onBack = { showHistory = false },
+                  onPreviousMonth = viewModel::previousMonth,
+                  onNextMonth = viewModel::nextMonth,
+                  onSelectMonthYear = viewModel::selectMonthYear,
+                  onOpenRecentItem = openRecentActivity,
+                  modifier = Modifier.weight(1f),
+                )
+              }
 
-                MainSection.WORK ->
-                  WorkScreen(
-                    state = state,
-                    onPreviousMonth = viewModel::previousMonth,
-                    onNextMonth = viewModel::nextMonth,
-                    onSelectMonthYear = viewModel::selectMonthYear,
-                    onReportPeriodChange = viewModel::setWorkReportPeriod,
-                    onAddWorkEntry = {
-                      editingWorkEntry = null
-                      showWorkDialog = true
-                    },
-                    onEditWorkEntry = { entry ->
-                      editingWorkEntry = entry
-                      showWorkDialog = true
-                    },
-                    onDeleteWorkEntry = viewModel::deleteWorkEntry,
-                    onExportWorkCsv = triggerWorkCsv,
-                    onExportMonthlyPdf = triggerMonthlyPdf,
-                    modifier = Modifier.weight(1f),
-                  )
+              else -> {
+                when (currentSection) {
+                  MainSection.DASHBOARD ->
+                    DashboardScreen(
+                      state = state,
+                      onPreviousMonth = viewModel::previousMonth,
+                      onNextMonth = viewModel::nextMonth,
+                      onSelectMonthYear = viewModel::selectMonthYear,
+                      onViewAllTransactions = { showHistory = true },
+                      onOpenRecentItem = openRecentActivity,
+                      modifier = Modifier.weight(1f),
+                    )
 
-                MainSection.REPORTS ->
-                  ReportsScreen(
-                    state = state,
-                    onPreviousMonth = viewModel::previousMonth,
-                    onNextMonth = viewModel::nextMonth,
-                    onSelectMonthYear = viewModel::selectMonthYear,
-                    onPersonalReportPeriodChange = viewModel::setPersonalReportPeriod,
-                    onWorkReportPeriodChange = viewModel::setWorkReportPeriod,
-                    onExportPersonalCsv = triggerPersonalCsv,
-                    onExportWorkCsv = triggerWorkCsv,
-                    onExportMonthlyPdf = triggerMonthlyPdf,
-                    modifier = Modifier.weight(1f),
-                  )
+                  MainSection.PERSONAL ->
+                    PersonalScreen(
+                      state = state,
+                      activeSubTab = personalSubTab,
+                      onSubTabChange = { personalSubTab = it },
+                      onPreviousMonth = viewModel::previousMonth,
+                      onNextMonth = viewModel::nextMonth,
+                      onSelectMonthYear = viewModel::selectMonthYear,
+                      onSearchQueryChange = viewModel::updateSearchQuery,
+                      onTypeFilterChange = viewModel::setTypeFilter,
+                      onCategoryFilterChange = viewModel::setCategoryFilter,
+                      onDateFilterChange = viewModel::setExactDateFilter,
+                      onClearFilters = viewModel::clearPersonalFilters,
+                      onAddTransaction = { txType ->
+                        editingPersonalTx = null
+                        initialPersonalTxType = txType
+                        showPersonalDialog = true
+                      },
+                      onEditTransaction = { tx ->
+                        editingPersonalTx = tx
+                        showPersonalDialog = true
+                      },
+                      onDeleteTransaction = viewModel::deletePersonalTransaction,
+                      onEditMonthlyBudget = { showBudgetDialog = true },
+                      onAddSavings = {
+                        editingSavings = null
+                        showSavingsDialog = true
+                      },
+                      onEditSavings = { rec ->
+                        editingSavings = rec
+                        showSavingsDialog = true
+                      },
+                      onDeleteSavings = viewModel::deleteSavingsRecord,
+                      onAddDebt = {
+                        editingDebt = null
+                        showDebtDialog = true
+                      },
+                      onEditDebt = { d ->
+                        editingDebt = d
+                        showDebtDialog = true
+                      },
+                      onRecordDebtPayment = { d -> payingDebt = d },
+                      onToggleDebtSettled = viewModel::toggleDebtSettled,
+                      onDeleteDebt = viewModel::deleteDebt,
+                      modifier = Modifier.weight(1f),
+                    )
+
+                  MainSection.WORK ->
+                    WorkScreen(
+                      state = state,
+                      onPreviousMonth = viewModel::previousMonth,
+                      onNextMonth = viewModel::nextMonth,
+                      onSelectMonthYear = viewModel::selectMonthYear,
+                      onReportPeriodChange = viewModel::setWorkReportPeriod,
+                      onAddWorkEntry = {
+                        editingWorkEntry = null
+                        showWorkDialog = true
+                      },
+                      onEditWorkEntry = { entry ->
+                        editingWorkEntry = entry
+                        showWorkDialog = true
+                      },
+                      onDeleteWorkEntry = viewModel::deleteWorkEntry,
+                      onExportWorkCsv = triggerWorkCsv,
+                      onExportMonthlyPdf = triggerMonthlyPdf,
+                      modifier = Modifier.weight(1f),
+                    )
+
+                  MainSection.REPORTS ->
+                    ReportsScreen(
+                      state = state,
+                      onPreviousMonth = viewModel::previousMonth,
+                      onNextMonth = viewModel::nextMonth,
+                      onSelectMonthYear = viewModel::selectMonthYear,
+                      onPersonalReportPeriodChange = viewModel::setPersonalReportPeriod,
+                      onWorkReportPeriodChange = viewModel::setWorkReportPeriod,
+                      onExportPersonalCsv = triggerPersonalCsv,
+                      onExportWorkCsv = triggerWorkCsv,
+                      onExportMonthlyPdf = triggerMonthlyPdf,
+                      modifier = Modifier.weight(1f),
+                    )
+                }
               }
             }
           }

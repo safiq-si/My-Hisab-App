@@ -412,3 +412,43 @@ sealed interface SaveWorkEntryResult {
   data class DuplicateDate(val dateIso: String) : SaveWorkEntryResult
   data class ValidationError(val messageKey: String) : SaveWorkEntryResult
 }
+
+/**
+ * Unified read-only feed item combining real Personal and Work database records
+ * for the Dashboard Recent Transactions section and Complete Transaction History screen.
+ */
+sealed interface RecentActivityItem {
+  val key: String
+  val dateIso: String
+  val updatedAt: Long
+
+  data class PersonalEntry(
+    val id: String,
+    override val dateIso: String,
+    override val updatedAt: Long,
+    val title: String,
+    val categoryNameEn: String,
+    val categoryNameBn: String,
+    val iconKey: String,
+    val colorHex: Long,
+    val type: TransactionType,
+    val amountMinor: Long,
+    val notes: String,
+  ) : RecentActivityItem {
+    override val key: String = "personal_$id"
+  }
+
+  data class WorkRecord(
+    val id: String,
+    override val dateIso: String,
+    override val updatedAt: Long,
+    val dayOfWeek: Int,
+    val workStatus: WorkStatus,
+    val amountMinor: Long,
+    val benefitsMinor: Long,
+    val customerCount: Int,
+    val notes: String,
+  ) : RecentActivityItem {
+    override val key: String = "work_$id"
+  }
+}

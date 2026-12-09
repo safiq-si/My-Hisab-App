@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -529,23 +530,41 @@ class HisabRoomAndBackupRobolectricTest {
   }
 
   @Test
-  fun `compose UI starts in Bengali supports 4-tab navigation work entry budget and reports end to end`() {
+  fun `compose UI starts in Bengali with branded header approved Dashboard 4-tab navigation work entry budget and reports`() {
     val viewModel = HisabViewModel(repository)
     composeTestRule.setContent {
       MyHisabApp(viewModel = viewModel)
     }
     composeTestRule.waitForIdle()
 
-    // Bengali default language on launch
+    // 1. Branded header in Bengali default with subtitle & NO "100% Offline • SAR Only" text
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
+        composeTestRule.onNodeWithTag("branded_app_header").assertIsDisplayed()
         composeTestRule.onNodeWithText("মাই হিসাব").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ব্যক্তিগত হিসাব ও কাজের ট্র্যাকার").assertIsDisplayed()
         true
       }.getOrDefault(false)
     }
-    composeTestRule.onNodeWithTag("dashboard_overview_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("১০০% অফলাইন • শুধুমাত্র SAR").assertDoesNotExist()
+    composeTestRule.onNodeWithText("100% Offline • SAR Only").assertDoesNotExist()
 
-    // Switch language to English and verify, then back to Bengali
+    // 2. Approved Dashboard order: Personal Card -> Work Card -> Separate Recent Transactions empty state
+    composeTestRule.onNodeWithTag("dashboard_personal_summary_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_work_summary_card"))
+    composeTestRule.onNodeWithTag("dashboard_work_summary_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_recent_empty_card"))
+    composeTestRule.onNodeWithTag("dashboard_recent_section_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_recent_empty_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("এখনো কোনো রেকর্ড যোগ করা হয়নি।").assertIsDisplayed()
+
+    // 3. ZERO duplicate shortcut buttons / quick action tiles on Dashboard
+    composeTestRule.onNodeWithTag("dashboard_add_personal_btn").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("dashboard_add_work_btn").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("dashboard_open_reports_btn").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
+
+    // 4. Switch language to English and verify subtitle & Settings, then switch back to Bengali
     composeTestRule.onNodeWithTag("top_settings_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_lang_en").performClick()
@@ -555,6 +574,15 @@ class HisabRoomAndBackupRobolectricTest {
         true
       }.getOrDefault(false)
     }
+    composeTestRule.onNodeWithTag("settings_back_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("My Hisab").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Personal Finance & Work Tracker").assertIsDisplayed()
+    composeTestRule.onNodeWithText("100% Offline • SAR Only").assertDoesNotExist()
+
+    // Switch back to Bengali
+    composeTestRule.onNodeWithTag("top_settings_button").performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_lang_bn").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
@@ -565,13 +593,12 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.onNodeWithTag("settings_back_button").performClick()
     composeTestRule.waitForIdle()
 
-    // Navigate to Work tab and log SAR 1,600 work entry
+    // 5. Navigate to Work tab and log SAR 1,600 work entry
     composeTestRule.onNodeWithTag("nav_work").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("main_fab_add").performClick()
     composeTestRule.waitForIdle()
 
-    // If today happens to be Monday (default off day), toggle Off Day switch off so inputs show
     val isOffDayToday = HisabDate.today().dayOfWeekIso() == 1
     if (isOffDayToday) {
       composeTestRule.onNodeWithTag("work_off_day_switch").performClick()
@@ -595,10 +622,12 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.onNodeWithTag("work_lazy_list").performScrollToNode(hasTestTag("work_spreadsheet_table"))
     composeTestRule.onNodeWithTag("work_spreadsheet_table").assertIsDisplayed()
 
-    // Navigate to Personal tab -> set Monthly Budget SAR 1,000
+    // 6. Navigate to Personal tab -> set Monthly Budget SAR 1,000
     composeTestRule.onNodeWithTag("nav_personal").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("personal_income_card").assertIsDisplayed()
+    // FAB must NOT appear on Personal Overview (avoids overlapping cards)
+    composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
     composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_edit_budget_btn"))
     composeTestRule.onNodeWithTag("personal_edit_budget_btn").performClick()
     composeTestRule.waitForIdle()
@@ -608,22 +637,118 @@ class HisabRoomAndBackupRobolectricTest {
       viewModel.uiState.value.personalMonthSummary.budget.budgetMinor == 100_000L
     }
 
-    // Check Savings and Debts sub-tabs (scroll back up to sub-tab bar first)
+    // 7. Check Savings and Debts sub-tabs & confirm FAB never overlaps Debt screen
     composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_subtab_2"))
     composeTestRule.onNodeWithTag("personal_subtab_2").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_savings_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("personal_subtab_3").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_debt_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
 
-    // Navigate to Reports & Charts tab (4th tab) and verify Personal + Work report modules render
+    // 8. Navigate to Reports & Charts tab (4th tab) and verify Personal + Work report modules render
     composeTestRule.onNodeWithTag("nav_reports").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("reports_module_tab_0").assertIsDisplayed()
     composeTestRule.onNodeWithTag("reports_module_tab_1").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("reports_work_year_summary").assertIsDisplayed()
+  }
+
+  @Test
+  fun `dashboard recent transactions View All history month switching and debt partial payment without FAB overlap`() {
+    val today = HisabDate.today()
+    runBlocking {
+      repository.savePersonalTransaction(
+        date = today,
+        title = "Groceries SAR",
+        amountMinor = 30_000L,
+        type = TransactionType.EXPENSE,
+        categoryId = "cat_food",
+        notes = "Supermarket",
+      )
+      repository.saveWorkEntry(
+        date = today,
+        amountMinor = 160_000L,
+        customerCount = 9,
+        workStatus = WorkStatus.WORKING_DAY,
+        notes = "Full day",
+      )
+      repository.saveDebtRecord(
+        personName = "Imran",
+        direction = DebtDirection.OWED_TO_ME,
+        amountMinor = 50_000L,
+        paidAmountMinor = 10_000L,
+        date = today,
+      )
+    }
+
+    val viewModel = HisabViewModel(repository)
+    composeTestRule.setContent {
+      MyHisabApp(viewModel = viewModel)
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.monthRecentActivities.size == 2 &&
+        viewModel.uiState.value.debtRecords.size == 1
+    }
+    composeTestRule.waitForIdle()
+
+    // 1. Dashboard shows combined real Personal + Work recent items below both summary cards
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_recent_section_header"))
+    composeTestRule.onNodeWithTag("dashboard_recent_section_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_recent_empty_card").assertDoesNotExist()
+
+    // 2. Clicking "View All" opens complete Transaction History screen and back returns to Dashboard
+    composeTestRule.onNodeWithTag("dashboard_view_all_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("history_lazy_list").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("history_lazy_list").performScrollToNode(hasText("Groceries SAR"))
+    composeTestRule.onNodeWithText("Groceries SAR").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("history_back_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_personal_summary_card"))
+    composeTestRule.onNodeWithTag("dashboard_personal_summary_card").assertIsDisplayed()
+
+    // 3. Changing selected month updates Dashboard summaries and Recent Transactions
+    viewModel.previousMonth()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.monthRecentActivities.isEmpty() &&
+        viewModel.uiState.value.personalMonthSummary.expenseMinor == 0L &&
+        viewModel.uiState.value.workMonthSummary.totalWorkAmountMinor == 0L
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_recent_empty_card"))
+    composeTestRule.onNodeWithTag("dashboard_recent_empty_card").assertIsDisplayed()
+
+    // 4. Debt & Receivables card shows clean aligned Edit/Delete/Payment buttons with ZERO FAB overlap
+    val debtId = viewModel.uiState.value.debtRecords.first().id
+    composeTestRule.onNodeWithTag("nav_personal").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("personal_subtab_3").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("debt_card_$debtId"))
+    composeTestRule.onNodeWithTag("debt_edit_btn_$debtId").assertExists()
+    composeTestRule.onNodeWithTag("debt_delete_btn_$debtId").assertExists()
+    composeTestRule.onNodeWithTag("debt_pay_btn_$debtId").assertExists()
+
+    // Record partial payment SAR 150 -> Paid becomes SAR 250, Remaining becomes SAR 250
+    viewModel.recordDebtPayment(debtId, 15_000L)
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      val updated = viewModel.uiState.value.debtRecords.firstOrNull { it.id == debtId }
+      updated?.paidAmountMinor == 25_000L && updated.remainingMinor == 25_000L
+    }
+    // Verify debt payment did NOT inflate personal expenses or income
+    viewModel.nextMonth()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.selectedMonth == today.month
+    }
+    assertEquals(30_000L, viewModel.uiState.value.personalMonthSummary.expenseMinor)
+    assertEquals(16_000L, viewModel.uiState.value.personalMonthSummary.totalIncomeMinor)
   }
 }

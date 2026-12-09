@@ -28,6 +28,7 @@ import com.example.domain.model.MonthlyChartPoint
 import com.example.domain.model.PersonalPeriodReportRow
 import com.example.domain.model.PersonalReportPeriod
 import com.example.domain.model.PersonalSarSummary
+import com.example.domain.model.RecentActivityItem
 import com.example.domain.model.SaveWorkEntryResult
 import com.example.domain.model.SavingsDirection
 import com.example.domain.model.ThemeMode
@@ -36,6 +37,7 @@ import com.example.domain.model.WorkPeriodReportRow
 import com.example.domain.model.WorkReportPeriod
 import com.example.domain.model.WorkSarSummary
 import com.example.domain.model.WorkStatus
+import com.example.domain.model.MoneyMath
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,6 +87,8 @@ data class HisabUiState(
   val workReportRows: List<WorkPeriodReportRow> = emptyList(),
   val yearlyChartPoints: List<MonthlyChartPoint> = emptyList(),
   val dailyWorkChartPoints: List<DailyWorkChartPoint> = emptyList(),
+  val monthRecentActivities: List<RecentActivityItem> = emptyList(),
+  val allRecentActivities: List<RecentActivityItem> = emptyList(),
   val legacyBdtStats: LegacyBdtArchiveStats = LegacyBdtArchiveStats(),
 ) {
   val language: AppLanguage
@@ -290,6 +294,57 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
           benefitsRateBps = rateBps,
         )
 
+      fun buildRecentActivities(
+        personalList: List<PersonalTransactionEntity>,
+        workList: List<WorkEntryEntity>,
+      ): List<RecentActivityItem> {
+        val personalItems =
+          personalList.map { tx ->
+            val cat = catMap[tx.categoryId]
+            RecentActivityItem.PersonalEntry(
+              id = tx.id,
+              dateIso = tx.dateIso,
+              updatedAt = tx.updatedAt,
+              title = tx.title,
+              categoryNameEn = cat?.nameEn ?: "Personal",
+              categoryNameBn = cat?.nameBn ?: "ব্যক্তিগত",
+              iconKey = cat?.iconKey ?: "label",
+              colorHex = cat?.colorHex ?: 0xFF0E7490L,
+              type = TransactionType.fromKey(tx.type) ?: TransactionType.EXPENSE,
+              amountMinor = tx.amountMinor,
+              notes = tx.notes,
+            )
+          }
+        val workItems =
+          workList.map { entry ->
+            val status = WorkStatus.fromKey(entry.workStatus) ?: WorkStatus.WORKING_DAY
+            val benefits =
+              if (status == WorkStatus.WORKING_DAY) {
+                MoneyMath.calculateBenefitsMinor(entry.amountMinor, rateBps)
+              } else {
+                0L
+              }
+            RecentActivityItem.WorkRecord(
+              id = entry.id,
+              dateIso = entry.dateIso,
+              updatedAt = entry.updatedAt,
+              dayOfWeek = entry.dayOfWeek,
+              workStatus = status,
+              amountMinor = entry.amountMinor,
+              benefitsMinor = benefits,
+              customerCount = entry.customerCount,
+              notes = entry.notes,
+            )
+          }
+        return (personalItems + workItems).sortedWith(
+          compareByDescending<RecentActivityItem> { it.dateIso }
+            .thenByDescending { it.updatedAt }
+        )
+      }
+
+      val monthRecentActivities = buildRecentActivities(monthPersonal, monthWork)
+      val allRecentActivities = buildRecentActivities(sarPersonalAll, sarWorkAll)
+
       HisabUiState(
         selectedYear = period.year,
         selectedMonth = period.month,
@@ -315,6 +370,8 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
         workReportRows = workReportRows,
         yearlyChartPoints = yearlyCharts,
         dailyWorkChartPoints = dailyWorkCharts,
+        monthRecentActivities = monthRecentActivities,
+        allRecentActivities = allRecentActivities,
         legacyBdtStats = legacyBdt,
       )
     }.stateIn(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,10 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +84,8 @@ import com.example.ui.viewmodel.HisabUiState
 @Composable
 fun PersonalScreen(
   state: HisabUiState,
+  activeSubTab: Int,
+  onSubTabChange: (Int) -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onSelectMonthYear: (Int, Int) -> Unit,
@@ -112,8 +113,6 @@ fun PersonalScreen(
   val lang = state.language
   val numFont = numericFontFamily(lang)
 
-  // 0 = Overview (5 cards), 1 = Ledger (Expenses & Other Income), 2 = Savings, 3 = Debts
-  var activeSubTab by rememberSaveable { mutableIntStateOf(0) }
   var showDateFilterDialog by remember { mutableStateOf(false) }
   var pendingDeleteTxId by remember { mutableStateOf<String?>(null) }
   var pendingDeleteSavingsId by remember { mutableStateOf<String?>(null) }
@@ -124,7 +123,7 @@ fun PersonalScreen(
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).testTag("personal_lazy_list"),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
@@ -144,7 +143,7 @@ fun PersonalScreen(
           tabs.forEachIndexed { idx, label ->
             SegmentedButton(
               selected = activeSubTab == idx,
-              onClick = { activeSubTab = idx },
+              onClick = { onSubTabChange(idx) },
               shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
               modifier = Modifier.testTag("personal_subtab_$idx"),
             ) {
@@ -325,7 +324,7 @@ fun PersonalScreen(
           // 3. PERSONAL EXPENSES SUMMARY CARD
           item {
             Card(
-              onClick = { activeSubTab = 1 },
+              onClick = { onSubTabChange(1) },
               modifier = Modifier.fillMaxWidth().testTag("personal_expenses_overview_card"),
               shape = RoundedCornerShape(18.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -375,7 +374,7 @@ fun PersonalScreen(
           // 4. SAVINGS CARD (Separate from Expenses and Income)
           item {
             Card(
-              onClick = { activeSubTab = 2 },
+              onClick = { onSubTabChange(2) },
               modifier = Modifier.fillMaxWidth().testTag("personal_savings_overview_card"),
               shape = RoundedCornerShape(18.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -416,7 +415,7 @@ fun PersonalScreen(
           // 5. DEBTS & RECEIVABLES CARD
           item {
             Card(
-              onClick = { activeSubTab = 3 },
+              onClick = { onSubTabChange(3) },
               modifier = Modifier.fillMaxWidth().testTag("personal_debts_overview_card"),
               shape = RoundedCornerShape(18.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -936,62 +935,160 @@ private fun DebtSummaryCard(
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
-  val numFont = numericFontFamily(language)
   val d = state.personalMonthSummary.debts
 
   Card(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("debt_summary_card"),
     shape = RoundedCornerShape(18.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium)
-          Text(strings.debtSeparateNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+          Text(
+            strings.debtSeparateNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
         Button(
           onClick = onAddDebt,
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-          modifier = Modifier.testTag("add_debt_button"),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("add_debt_button"),
         ) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.size(4.dp))
           Text(strings.add)
         }
       }
+
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
+
+      // Separate Receivable & Payable Summary Tiles
+      DebtDirectionSummaryTile(
+        title = strings.owedToMe,
+        accentColor = colors.income,
+        containerColor = colors.income.copy(alpha = 0.10f),
+        totalMinor = d.receivableTotalMinor,
+        paidMinor = d.receivablePaidMinor,
+        remainingMinor = d.receivableRemainingMinor,
+        language = language,
+        testTagName = "debt_summary_receivable",
+      )
+
+      DebtDirectionSummaryTile(
+        title = strings.owedByMe,
+        accentColor = colors.expense,
+        containerColor = colors.expense.copy(alpha = 0.10f),
+        totalMinor = d.payableTotalMinor,
+        paidMinor = d.payablePaidMinor,
+        remainingMinor = d.payableRemainingMinor,
+        language = language,
+        testTagName = "debt_summary_payable",
+      )
+    }
+  }
+}
+
+@Composable
+private fun DebtDirectionSummaryTile(
+  title: String,
+  accentColor: Color,
+  containerColor: Color,
+  totalMinor: Long,
+  paidMinor: Long,
+  remainingMinor: Long,
+  language: AppLanguage,
+  testTagName: String,
+) {
+  val strings = LocalStrings.current
+  val colors = LocalHisabColors.current
+  val numFont = numericFontFamily(language)
+
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag(testTagName),
+    shape = RoundedCornerShape(14.dp),
+    color = containerColor,
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+  ) {
+    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = accentColor,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        DebtMetricBox(
+          label = strings.totalAmount,
+          value = MoneyMath.formatCurrency(totalMinor, CurrencyCode.SAR, language),
+          valueColor = MaterialTheme.colorScheme.onSurface,
+          numFont = numFont,
           modifier = Modifier.weight(1f),
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        ) {
-          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(strings.owedToMe, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.income, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(d.receivableTotalMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
-            Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(d.receivablePaidMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
-            Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(d.receivableRemainingMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = colors.income)
-          }
-        }
-        Surface(
+        )
+        DebtMetricBox(
+          label = strings.paidAmount,
+          value = MoneyMath.formatCurrency(paidMinor, CurrencyCode.SAR, language),
+          valueColor = colors.income,
+          numFont = numFont,
           modifier = Modifier.weight(1f),
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        ) {
-          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(strings.owedByMe, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.expense, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(d.payableTotalMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
-            Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(d.payablePaidMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
-            Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(d.payableRemainingMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = colors.expense)
-          }
-        }
+        )
+        DebtMetricBox(
+          label = strings.remainingAmount,
+          value = MoneyMath.formatCurrency(remainingMinor, CurrencyCode.SAR, language),
+          valueColor = accentColor,
+          numFont = numFont,
+          bold = true,
+          modifier = Modifier.weight(1f),
+        )
       }
+    }
+  }
+}
+
+@Composable
+private fun DebtMetricBox(
+  label: String,
+  value: String,
+  valueColor: Color,
+  numFont: androidx.compose.ui.text.font.FontFamily,
+  modifier: Modifier = Modifier,
+  bold: Boolean = false,
+) {
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = value,
+        style = MaterialTheme.typography.labelMedium,
+        fontFamily = numFont,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+        color = valueColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
@@ -1010,13 +1107,15 @@ private fun DebtRecordCard(
   val numFont = numericFontFamily(language)
   val dir = DebtDirection.fromKey(debt.direction) ?: DebtDirection.OWED_TO_ME
   val accentColor = if (dir == DebtDirection.OWED_TO_ME) colors.income else colors.expense
+  val badgeContainer = accentColor.copy(alpha = 0.14f)
   val paid = debt.effectivePaidMinor
   val remaining = debt.remainingMinor
   val progress = if (debt.amountMinor <= 0L) 1f else (paid.toFloat() / debt.amountMinor.toFloat()).coerceIn(0f, 1f)
+  val progressPct = MoneyMath.localizeDigits("${(progress * 100f).toInt()}%", language)
 
   Card(
     modifier = Modifier.fillMaxWidth().testTag("debt_card_${debt.id}"),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
         containerColor =
@@ -1025,66 +1124,222 @@ private fun DebtRecordCard(
       ),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      // 1. Header: Settled toggle + Person Name + Direction badge & Dates
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        IconButton(onClick = onToggleSettled, modifier = Modifier.testTag("debt_toggle_${debt.id}")) {
+        IconButton(
+          onClick = onToggleSettled,
+          modifier = Modifier.size(48.dp).testTag("debt_toggle_${debt.id}"),
+        ) {
           Icon(
             imageVector = if (debt.isSettled) Icons.Default.CheckCircle else HisabIcons.RadioButtonUnchecked,
             contentDescription = strings.markSettled,
             tint = if (debt.isSettled) colors.income else MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
           Text(
             text = debt.personName,
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textDecoration = if (debt.isSettled) TextDecoration.LineThrough else TextDecoration.None,
           )
+          val dateText = buildString {
+            append(formatHisabDateDisplay(debt.dateIso, language))
+            if (!debt.dueDateIso.isNullOrBlank()) {
+              append(" → ")
+              append(formatHisabDateDisplay(debt.dueDateIso, language))
+            }
+          }
           Text(
-            text =
-              (if (dir == DebtDirection.OWED_TO_ME) strings.owedToMe else strings.owedByMe) +
-                " • ${formatHisabDateDisplay(debt.dateIso, language)}" +
-                if (debt.isSettled) " (${strings.settled})" else "",
+            text = dateText,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
-        Row {
-          IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Default.Edit, contentDescription = strings.edit, modifier = Modifier.size(18.dp))
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = badgeContainer,
+        ) {
+          Text(
+            text = if (dir == DebtDirection.OWED_TO_ME) strings.owedToMe else strings.owedByMe,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accentColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      // 2. Clear 3-Column Metric Grid (No overlapping Total / Paid / Remaining)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Surface(
+          modifier = Modifier.weight(1f),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        ) {
+          Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(strings.totalAmount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              MoneyMath.formatCurrency(debt.amountMinor, CurrencyCode.SAR, language),
+              style = MaterialTheme.typography.labelLarge,
+              fontFamily = numFont,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
-          IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
+        }
+        Surface(
+          modifier = Modifier.weight(1f),
+          shape = RoundedCornerShape(12.dp),
+          color = colors.income.copy(alpha = 0.10f),
+        ) {
+          Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(strings.paidAmount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              MoneyMath.formatCurrency(paid, CurrencyCode.SAR, language),
+              style = MaterialTheme.typography.labelLarge,
+              fontFamily = numFont,
+              fontWeight = FontWeight.SemiBold,
+              color = colors.income,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        Surface(
+          modifier = Modifier.weight(1f),
+          shape = RoundedCornerShape(12.dp),
+          color = accentColor.copy(alpha = 0.12f),
+        ) {
+          Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(strings.remainingAmount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              MoneyMath.formatCurrency(remaining, CurrencyCode.SAR, language),
+              style = MaterialTheme.typography.labelLarge,
+              fontFamily = numFont,
+              fontWeight = FontWeight.Bold,
+              color = accentColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
           }
         }
       }
 
-      // Total / Paid / Remaining breakdown
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(debt.amountMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
-        Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(paid, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, color = colors.income)
-        Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(remaining, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = accentColor)
+      // 3. Payment Progress Bar with Percentage Label & Generous Spacing
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = strings.paymentProgress,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = progressPct,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = numFont,
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+          )
+        }
+        LinearProgressIndicator(
+          progress = { progress },
+          modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+          color = accentColor,
+          trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
       }
 
-      LinearProgressIndicator(
-        progress = { progress },
-        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
-        color = accentColor,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-      )
+      if (debt.notes.isNotBlank()) {
+        Text(
+          text = debt.notes,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
 
-      if (!debt.isSettled && remaining > 0L) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-          OutlinedButton(
-            onClick = onRecordPayment,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            modifier = Modifier.testTag("debt_pay_btn_${debt.id}"),
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      // 4. Dedicated Aligned Action Footer (Edit, Delete, and Payment — zero overlap with FAB)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+          TextButton(
+            onClick = onEdit,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("debt_edit_btn_${debt.id}"),
           ) {
-            Text(strings.recordPayment, style = MaterialTheme.typography.labelMedium)
+            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
+            Text(strings.edit, style = MaterialTheme.typography.labelMedium)
+          }
+          TextButton(
+            onClick = onDelete,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("debt_delete_btn_${debt.id}"),
+          ) {
+            Icon(HisabIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(4.dp))
+            Text(strings.delete, style = MaterialTheme.typography.labelMedium)
+          }
+        }
+
+        if (!debt.isSettled && remaining > 0L) {
+          Button(
+            onClick = onRecordPayment,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("debt_pay_btn_${debt.id}"),
+          ) {
+            Text(strings.recordPayment, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+          }
+        } else {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = colors.income.copy(alpha = 0.14f),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = colors.income,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = strings.settled,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.income,
+              )
+            }
           }
         }
       }

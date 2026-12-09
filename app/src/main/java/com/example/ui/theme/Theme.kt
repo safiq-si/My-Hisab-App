@@ -25,6 +25,15 @@ data class HisabSemanticColors(
   val offDaySurface: Color,
   val heroGradientStart: Color,
   val heroGradientEnd: Color,
+  // Dedicated Dashboard module themes
+  val personalCardStart: Color,
+  val personalCardEnd: Color,
+  val personalCardBorder: Color,
+  val workCardStart: Color,
+  val workCardEnd: Color,
+  val workCardBorder: Color,
+  val workAccent: Color,
+  val workContainer: Color,
 )
 
 private val LightSemanticColors =
@@ -38,8 +47,16 @@ private val LightSemanticColors =
     bdtAccent = BdtAccentLight,
     bdtContainer = BdtContainerLight,
     offDaySurface = OffDaySurfaceLight,
-    heroGradientStart = Color(0xFF0E4D45),
-    heroGradientEnd = Color(0xFF16695E),
+    heroGradientStart = PersonalCardStartLight,
+    heroGradientEnd = PersonalCardEndLight,
+    personalCardStart = PersonalCardStartLight,
+    personalCardEnd = PersonalCardEndLight,
+    personalCardBorder = PersonalCardBorderLight,
+    workCardStart = WorkCardStartLight,
+    workCardEnd = WorkCardEndLight,
+    workCardBorder = WorkCardBorderLight,
+    workAccent = SapphireTertiary,
+    workContainer = SapphireTertiaryContainer,
   )
 
 private val DarkSemanticColors =
@@ -53,8 +70,16 @@ private val DarkSemanticColors =
     bdtAccent = BdtAccentDark,
     bdtContainer = BdtContainerDark,
     offDaySurface = OffDaySurfaceDark,
-    heroGradientStart = Color(0xFF103F39),
-    heroGradientEnd = Color(0xFF1B5A52),
+    heroGradientStart = PersonalCardStartDark,
+    heroGradientEnd = PersonalCardEndDark,
+    personalCardStart = PersonalCardStartDark,
+    personalCardEnd = PersonalCardEndDark,
+    personalCardBorder = PersonalCardBorderDark,
+    workCardStart = WorkCardStartDark,
+    workCardEnd = WorkCardEndDark,
+    workCardBorder = WorkCardBorderDark,
+    workAccent = SapphireDarkTertiary,
+    workContainer = SapphireDarkTertiaryContainer,
   )
 
 val LocalHisabColors = staticCompositionLocalOf { LightSemanticColors }
@@ -112,7 +137,7 @@ private val DarkColorScheme =
 @Composable
 fun MyHisabTheme(
   themeMode: ThemeMode = ThemeMode.SYSTEM,
-  language: AppLanguage = AppLanguage.EN,
+  language: AppLanguage = AppLanguage.BN,
   content: @Composable () -> Unit,
 ) {
   val isDark =
