@@ -22,11 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +66,7 @@ import com.example.domain.model.WorkReportPeriod
 import com.example.domain.model.WorkStatus
 import com.example.ui.components.CurrencyPillBadge
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
@@ -146,7 +143,7 @@ fun WorkScreen(
           if (sortedMonthEntries.isEmpty()) {
             item {
               EmptyStateCard(
-                icon = Icons.Default.WorkOutline,
+                icon = HisabIcons.WorkOutlined,
                 title = strings.noDataTitle,
                 subtitle = strings.emptyWorkHint,
                 actionLabel = strings.newWorkEntry,
@@ -169,7 +166,7 @@ fun WorkScreen(
           if (sortedMonthEntries.isEmpty()) {
             item {
               EmptyStateCard(
-                icon = Icons.Default.WorkOutline,
+                icon = HisabIcons.WorkOutlined,
                 title = strings.noDataTitle,
                 subtitle = strings.emptyWorkHint,
                 actionLabel = strings.newWorkEntry,
@@ -220,7 +217,7 @@ fun WorkScreen(
                   onClick = onExportWorkCsv,
                   modifier = Modifier.weight(1f).testTag("work_export_csv_btn"),
                 ) {
-                  Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Icon(HisabIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.size(6.dp))
                   Text(strings.exportWorkCsv, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -228,7 +225,7 @@ fun WorkScreen(
                   onClick = onExportMonthlyPdf,
                   modifier = Modifier.weight(1f).testTag("work_export_pdf_btn"),
                 ) {
-                  Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Icon(HisabIcons.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.size(6.dp))
                   Text("PDF", maxLines = 1)
                 }
@@ -239,7 +236,7 @@ fun WorkScreen(
           if (state.workReportRows.isEmpty()) {
             item {
               EmptyStateCard(
-                icon = Icons.Default.WorkOutline,
+                icon = HisabIcons.WorkOutlined,
                 title = strings.noDataTitle,
                 subtitle = strings.emptyWorkHint,
                 actionLabel = strings.newWorkEntry,
@@ -514,7 +511,7 @@ private fun WorkSpreadsheetTable(
               Icon(Icons.Default.Edit, contentDescription = strings.edit, modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = { onDelete(entry) }, modifier = Modifier.size(34.dp)) {
-              Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(16.dp))
+              Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(16.dp))
             }
           }
         }
@@ -714,7 +711,7 @@ private fun WorkEntryCardItem(
           )
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
-          Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
+          Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
         }
       }
     }

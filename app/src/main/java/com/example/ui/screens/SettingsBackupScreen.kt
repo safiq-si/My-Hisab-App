@@ -21,13 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +59,7 @@ import com.example.domain.model.MoneyMath
 import com.example.domain.model.ThemeMode
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.CurrencySelectorRow
+import com.example.ui.components.HisabIcons
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.numericFontFamily
 import com.example.ui.viewmodel.HisabUiState
@@ -255,21 +250,21 @@ fun SettingsBackupScreen(
       item {
         SettingsCard(title = strings.backupExportSection) {
           ActionRowItem(
-            icon = Icons.Default.Save,
+            icon = HisabIcons.Save,
             title = strings.exportJsonBackup,
             subtitle = strings.exportJsonDesc,
             onClick = onExportJsonBackup,
             testTag = "backup_export_json_btn",
           )
           ActionRowItem(
-            icon = Icons.Default.FolderOpen,
+            icon = HisabIcons.FolderOpen,
             title = strings.backupToFolder,
             subtitle = strings.backupToFolderDesc,
             onClick = onBackupToFolder,
             testTag = "backup_to_folder_btn",
           )
           ActionRowItem(
-            icon = Icons.Default.UploadFile,
+            icon = HisabIcons.UploadFile,
             title = strings.importJsonBackup,
             subtitle = strings.importJsonDesc,
             onClick = onImportJsonBackup,
@@ -277,7 +272,7 @@ fun SettingsBackupScreen(
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
           ActionRowItem(
-            icon = Icons.Default.PictureAsPdf,
+            icon = HisabIcons.PictureAsPdf,
             title = strings.exportMonthlyPdf,
             subtitle = strings.exportMonthlyPdfDesc,
             onClick = onExportMonthlyPdf,
@@ -292,7 +287,7 @@ fun SettingsBackupScreen(
               modifier = Modifier.weight(1f).height(48.dp).testTag("settings_export_personal_csv"),
               shape = RoundedCornerShape(12.dp),
             ) {
-              Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+              Icon(HisabIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.size(4.dp))
               Text(strings.exportPersonalCsv, maxLines = 1)
             }
@@ -301,7 +296,7 @@ fun SettingsBackupScreen(
               modifier = Modifier.weight(1f).height(48.dp).testTag("settings_export_work_csv"),
               shape = RoundedCornerShape(12.dp),
             ) {
-              Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+              Icon(HisabIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.size(4.dp))
               Text(strings.exportWorkCsv, maxLines = 1)
             }
@@ -345,7 +340,7 @@ fun SettingsBackupScreen(
               }
               if (!cat.isDefault) {
                 IconButton(onClick = { onDeleteCustomCategory(cat.id) }) {
-                  Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete)
+                  Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete)
                 }
               }
             }

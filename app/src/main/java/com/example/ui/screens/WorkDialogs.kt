@@ -14,9 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import com.example.domain.model.SaveWorkEntryResult
 import com.example.domain.model.WorkStatus
 import com.example.ui.components.CurrencySelectorRow
 import com.example.ui.components.HisabDatePickerDialog
+import com.example.ui.components.HisabIcons
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
@@ -145,7 +145,7 @@ fun WorkEntryDialog(
           modifier = Modifier.fillMaxWidth().height(50.dp).testTag("work_date_button"),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+          Icon(HisabIcons.Calendar, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.size(8.dp))
           Text(
             "${formatHisabDateDisplay(selectedDate.toIso(), language)} • $weekdayLabel",
@@ -174,7 +174,7 @@ fun WorkEntryDialog(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Icon(
-                Icons.Default.WarningAmber,
+                Icons.Default.Warning,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(20.dp),

@@ -22,16 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.MedicalServices
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -126,7 +117,7 @@ fun MonthYearSelectorBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Icon(
-          imageVector = Icons.Default.CalendarMonth,
+          imageVector = HisabIcons.Calendar,
           contentDescription = strings.selectMonthYear,
           tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(18.dp),
@@ -418,15 +409,15 @@ fun CategoryIconBadge(
 
 fun categoryIconFor(iconKey: String): ImageVector =
   when (iconKey) {
-    "restaurant" -> Icons.Default.Restaurant
+    "restaurant" -> HisabIcons.Restaurant
     "home" -> Icons.Default.Home
-    "directions_car" -> Icons.Default.DirectionsCar
-    "shopping_bag" -> Icons.Default.ShoppingBag
-    "receipt_long" -> Icons.Default.ReceiptLong
-    "medical_services" -> Icons.Default.MedicalServices
-    "savings" -> Icons.Default.Savings
-    "payments" -> Icons.Default.Payments
-    else -> Icons.Default.Label
+    "directions_car" -> HisabIcons.DirectionsCar
+    "shopping_bag" -> HisabIcons.ShoppingBag
+    "receipt_long" -> HisabIcons.ReceiptLong
+    "medical_services" -> HisabIcons.MedicalServices
+    "savings" -> HisabIcons.Savings
+    "payments" -> HisabIcons.Payments
+    else -> HisabIcons.Label
   }
 
 @Composable

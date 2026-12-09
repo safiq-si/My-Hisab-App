@@ -20,16 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +74,7 @@ import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.CurrencyPillBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HisabDatePickerDialog
+import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
@@ -229,7 +224,7 @@ fun PersonalScreen(
                   selected = state.personalFilter.exactDateFilter != null,
                   onClick = { showDateFilterDialog = true },
                   leadingIcon = {
-                    Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(HisabIcons.Calendar, contentDescription = null, modifier = Modifier.size(16.dp))
                   },
                   label = {
                     Text(
@@ -278,7 +273,7 @@ fun PersonalScreen(
           if (state.filteredPersonalTransactions.isEmpty()) {
             item {
               EmptyStateCard(
-                icon = Icons.Default.AccountBalanceWallet,
+                icon = HisabIcons.WalletFilled,
                 title = strings.noDataTitle,
                 subtitle = strings.emptyTransactionsHint,
                 actionLabel = strings.newTransaction,
@@ -312,7 +307,7 @@ fun PersonalScreen(
           if (state.debtRecords.isEmpty()) {
             item {
               EmptyStateCard(
-                icon = Icons.Default.Handshake,
+                icon = HisabIcons.Handshake,
                 title = strings.activeDebts,
                 subtitle = strings.emptyDebtsHint,
                 actionLabel = strings.newDebt,
@@ -357,7 +352,7 @@ fun PersonalScreen(
                 onClick = onExportPersonalCsv,
                 modifier = Modifier.testTag("personal_export_csv_btn"),
               ) {
-                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(HisabIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))
                 Text("CSV")
               }
@@ -516,7 +511,7 @@ private fun PersonalTransactionRowCard(
           CurrencyPillBadge(currency = currency, language = language)
           IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
             Icon(
-              imageVector = Icons.Default.DeleteOutline,
+              imageVector = HisabIcons.DeleteOutline,
               contentDescription = LocalStrings.current.delete,
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(18.dp),
@@ -631,7 +626,7 @@ private fun DebtRecordCard(
     ) {
       IconButton(onClick = onToggleSettled, modifier = Modifier.testTag("debt_toggle_${debt.id}")) {
         Icon(
-          imageVector = if (debt.isSettled) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+          imageVector = if (debt.isSettled) Icons.Default.CheckCircle else HisabIcons.RadioButtonUnchecked,
           contentDescription = strings.markSettled,
           tint = if (debt.isSettled) colors.income else MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -673,7 +668,7 @@ private fun DebtRecordCard(
             Icon(Icons.Default.Edit, contentDescription = strings.edit, modifier = Modifier.size(18.dp))
           }
           IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
+            Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
           }
         }
       }

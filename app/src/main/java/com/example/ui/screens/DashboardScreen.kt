@@ -18,11 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +43,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.CurrencyCode
 import com.example.domain.model.MoneyMath
 import com.example.ui.components.CurrencyPillBadge
+import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
@@ -216,7 +213,7 @@ fun DashboardScreen(
                   contentAlignment = Alignment.Center,
                 ) {
                   Icon(
-                    imageVector = Icons.Default.AccountBalanceWallet,
+                    imageVector = HisabIcons.WalletFilled,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(20.dp),
@@ -335,7 +332,7 @@ fun DashboardScreen(
                   contentAlignment = Alignment.Center,
                 ) {
                   Icon(
-                    imageVector = Icons.Default.WorkOutline,
+                    imageVector = HisabIcons.WorkOutlined,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(20.dp),
@@ -428,7 +425,7 @@ fun DashboardScreen(
           modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dashboard_export_pdf_btn"),
           shape = RoundedCornerShape(16.dp),
         ) {
-          Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+          Icon(HisabIcons.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
           Spacer(Modifier.size(8.dp))
           Text(strings.exportMonthlyPdf)
         }

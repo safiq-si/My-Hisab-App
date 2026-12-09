@@ -17,14 +17,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -61,6 +55,7 @@ import com.example.data.local.PersonalTransactionEntity
 import com.example.data.local.WorkEntryEntity
 import com.example.domain.model.CurrencyCode
 import com.example.domain.model.HisabDate
+import com.example.ui.components.HisabIcons
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.theme.MyHisabTheme
@@ -233,9 +228,9 @@ fun MyHisabApp(viewModel: HisabViewModel) {
 
   val navItems =
     listOf(
-      Triple(MainSection.DASHBOARD, strings.navDashboard, Icons.Filled.Dashboard to Icons.Outlined.Dashboard),
-      Triple(MainSection.PERSONAL, strings.navPersonal, Icons.Filled.AccountBalanceWallet to Icons.Outlined.AccountBalanceWallet),
-      Triple(MainSection.WORK, strings.navWork, Icons.Filled.Work to Icons.Outlined.WorkOutline),
+      Triple(MainSection.DASHBOARD, strings.navDashboard, HisabIcons.DashboardFilled to HisabIcons.DashboardOutlined),
+      Triple(MainSection.PERSONAL, strings.navPersonal, HisabIcons.WalletFilled to HisabIcons.WalletOutlined),
+      Triple(MainSection.WORK, strings.navWork, HisabIcons.WorkFilled to HisabIcons.WorkOutlined),
     )
 
   MyHisabTheme(themeMode = state.themeMode, language = state.language) {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +55,7 @@ import com.example.domain.model.MoneyMath
 import com.example.domain.model.TransactionType
 import com.example.ui.components.CurrencySelectorRow
 import com.example.ui.components.HisabDatePickerDialog
+import com.example.ui.components.HisabIcons
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
 
@@ -166,7 +166,7 @@ fun PersonalTransactionDialog(
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("tx_date_button"),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+          Icon(HisabIcons.Calendar, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.size(8.dp))
           Text("${strings.date}: ${formatHisabDateDisplay(selectedDate.toIso(), language)}")
         }
@@ -376,7 +376,7 @@ fun DebtDialog(
           modifier = Modifier.fillMaxWidth().height(48.dp),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp))
+          Icon(HisabIcons.Calendar, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.size(8.dp))
           Text("${strings.date}: ${formatHisabDateDisplay(date.toIso(), language)}")
         }

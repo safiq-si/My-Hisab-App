@@ -25,35 +25,46 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate debug keystore if missing
+      - name: Restore or create persistent signing keystore
+        id: cache-keystore
+        uses: actions/cache@v4
+        with:
+          path: my-upload-key.jks
+          key: my-hisab-release-keystore-v1
+
+      - name: Generate signing keystore if not cached
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ ! -f my-upload-key.jks ]; then
             keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore my-upload-key.jks \
+              -storepass myhisabpass \
+              -alias upload \
+              -keypass myhisabpass \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=My Hisab,O=My Hisab,C=BD"
           fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug
+      - name: Build Shrunk Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: myhisabpass
+          KEY_PASSWORD: myhisabpass
+        run: ./gradlew :app:assembleRelease
 
       - name: Prepare direct APK file
-        run: cp app/build/outputs/apk/debug/app-debug.apk My-Hisab.apk
+        run: cp app/build/outputs/apk/release/app-release.apk My-Hisab.apk
 
       - name: Publish direct APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: My Hisab v1.0.${{ github.run_number }}
-          body: Direct installable Android APK for My Hisab (offline-first). Tap My-Hisab.apk below to download and install directly without unzipping.
+          body: Optimized small-size Android APK for My Hisab (offline-first). Tap My-Hisab.apk below to download and install directly without unzipping.
           make_latest: true
           files: My-Hisab.apk
 
