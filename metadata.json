@@ -1,0 +1,6 @@
+{
+  "name": "My Hisab",
+  "description": "Offline-first bilingual personal and work accounting app for SAR and BDT with local Room storage, benefits calculation, spreadsheet ledger, and JSON/CSV/PDF backup and reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
