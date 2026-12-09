@@ -46,9 +46,9 @@ import com.example.domain.model.HisabDate
 import com.example.domain.model.MoneyMath
 import com.example.domain.model.SaveWorkEntryResult
 import com.example.domain.model.WorkStatus
-import com.example.ui.components.CurrencySelectorRow
 import com.example.ui.components.HisabDatePickerDialog
 import com.example.ui.components.HisabIcons
+import com.example.ui.components.SarPillBadge
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
@@ -58,7 +58,6 @@ import com.example.ui.theme.numericFontFamily
 fun WorkEntryDialog(
   existing: WorkEntryEntity?,
   allWorkEntries: List<WorkEntryEntity>,
-  defaultCurrency: CurrencyCode,
   weeklyOffDay: Int,
   benefitsRateBps: Int,
   language: AppLanguage,
@@ -66,7 +65,6 @@ fun WorkEntryDialog(
   onSave: (
     id: String?,
     date: HisabDate,
-    currency: CurrencyCode,
     amountMinor: Long,
     customerCount: Int,
     workStatus: WorkStatus,
@@ -79,9 +77,6 @@ fun WorkEntryDialog(
   val initialDate = remember(existing) { HisabDate.parseIsoOrNull(existing?.dateIso) ?: HisabDate.today() }
 
   var selectedDate by remember { mutableStateOf(initialDate) }
-  var selectedCurrency by remember {
-    mutableStateOf(CurrencyCode.fromCode(existing?.currency) ?: defaultCurrency)
-  }
   var isOffDay by remember {
     mutableStateOf(
       if (existing != null) {
@@ -113,26 +108,33 @@ fun WorkEntryDialog(
     else AccountingCalculator.dayNameEn(dayOfWeek)
   val isConfiguredWeeklyOff = dayOfWeek == weeklyOffDay
 
-  // Live duplicate check against existing entries for the same (date, currency)
+  // Live duplicate check for the same date (SAR-only work ledger)
   val hasDuplicateConflict =
-    remember(selectedDate, selectedCurrency, allWorkEntries, existing) {
+    remember(selectedDate, allWorkEntries, existing) {
       val dateIso = selectedDate.toIso()
-      allWorkEntries.any {
-        it.dateIso == dateIso && it.currency == selectedCurrency.code && it.id != existing?.id
-      }
+      allWorkEntries.any { it.dateIso == dateIso && it.id != existing?.id }
     }
 
   val previewMinor = if (isOffDay) 0L else (MoneyMath.parseToMinorUnits(amountText) ?: 0L)
   val previewBenefits =
     if (isOffDay) 0L else MoneyMath.calculateBenefitsMinor(previewMinor, benefitsRateBps)
+  val rateLabel = MoneyMath.formatBpsAsPercent(benefitsRateBps, language)
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
-      Text(
-        text = if (existing == null) strings.newWorkEntry else strings.editWorkEntry,
-        style = MaterialTheme.typography.titleLarge,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (existing == null) strings.newWorkEntry else strings.editWorkEntry,
+          style = MaterialTheme.typography.titleLarge,
+          modifier = Modifier.weight(1f),
+        )
+        SarPillBadge(language)
+      }
     },
     text = {
       Column(
@@ -152,15 +154,6 @@ fun WorkEntryDialog(
             fontWeight = FontWeight.SemiBold,
           )
         }
-
-        CurrencySelectorRow(
-          selected = selectedCurrency,
-          language = language,
-          onSelect = {
-            selectedCurrency = it
-            errorText = null
-          },
-        )
 
         if (hasDuplicateConflict) {
           Surface(
@@ -188,7 +181,7 @@ fun WorkEntryDialog(
           }
         } else {
           Text(
-            text = strings.secondCurrencyAllowedHint,
+            text = strings.oneEntryPerDateHint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -231,7 +224,7 @@ fun WorkEntryDialog(
               amountText = it
               errorText = null
             },
-            label = { Text("${strings.amount} (${selectedCurrency.code})") },
+            label = { Text(strings.amount) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth().testTag("work_amount_input"),
@@ -249,38 +242,50 @@ fun WorkEntryDialog(
             modifier = Modifier.fillMaxWidth().testTag("work_customers_input"),
           )
 
-          // Live Benefits Preview Banner
-          Row(
+          // Live Benefits Preview Banner (clearly showing calculation basis & not deducted from work amount)
+          Column(
             modifier =
               Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Row(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(
-                Icons.Default.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(16.dp),
-              )
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  Icons.Default.Info,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "${strings.estimatedBenefits} ($rateLabel)",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
               Text(
-                text = "${strings.estimatedBenefits} (${MoneyMath.formatBpsAsPercent(benefitsRateBps, language)})",
-                style = MaterialTheme.typography.labelMedium,
+                text = MoneyMath.formatCurrency(previewBenefits, CurrencyCode.SAR, language),
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = numericFontFamily(language),
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
               )
             }
             Text(
-              text = MoneyMath.formatCurrency(previewBenefits, selectedCurrency, language),
-              style = MaterialTheme.typography.titleSmall,
-              fontFamily = numericFontFamily(language),
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              text =
+                "$rateLabel × ${MoneyMath.formatCurrency(previewMinor, CurrencyCode.SAR, language)} = " +
+                  "${MoneyMath.formatCurrency(previewBenefits, CurrencyCode.SAR, language)} • ${strings.benefitsNotDeductedNote}",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
             )
           }
         }
@@ -323,7 +328,6 @@ fun WorkEntryDialog(
               onSave(
                 existing?.id,
                 selectedDate,
-                selectedCurrency,
                 parsedAmount,
                 parsedCustomers,
                 if (isOffDay) WorkStatus.OFF_DAY else WorkStatus.WORKING_DAY,
@@ -331,7 +335,7 @@ fun WorkEntryDialog(
               ) { result ->
                 when (result) {
                   is SaveWorkEntryResult.Success -> onDismiss()
-                  is SaveWorkEntryResult.DuplicateDateCurrency -> errorText = strings.duplicateWorkError
+                  is SaveWorkEntryResult.DuplicateDate -> errorText = strings.duplicateWorkError
                   is SaveWorkEntryResult.ValidationError -> errorText = strings.validationAmountError
                 }
               }

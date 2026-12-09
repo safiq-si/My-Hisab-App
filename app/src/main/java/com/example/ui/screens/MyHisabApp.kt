@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,9 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.DebtRecordEntity
 import com.example.data.local.PersonalTransactionEntity
+import com.example.data.local.SavingsRecordEntity
 import com.example.data.local.WorkEntryEntity
-import com.example.domain.model.CurrencyCode
 import com.example.domain.model.HisabDate
+import com.example.domain.model.TransactionType
 import com.example.ui.components.HisabIcons
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.stringsFor
@@ -70,6 +70,7 @@ enum class MainSection {
   DASHBOARD,
   PERSONAL,
   WORK,
+  REPORTS,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,10 +89,17 @@ fun MyHisabApp(viewModel: HisabViewModel) {
 
   // Modal Dialog States
   var showPersonalDialog by remember { mutableStateOf(false) }
+  var initialPersonalTxType by remember { mutableStateOf(TransactionType.EXPENSE) }
   var editingPersonalTx by remember { mutableStateOf<PersonalTransactionEntity?>(null) }
+
+  var showBudgetDialog by remember { mutableStateOf(false) }
+
+  var showSavingsDialog by remember { mutableStateOf(false) }
+  var editingSavings by remember { mutableStateOf<SavingsRecordEntity?>(null) }
 
   var showDebtDialog by remember { mutableStateOf(false) }
   var editingDebt by remember { mutableStateOf<DebtRecordEntity?>(null) }
+  var payingDebt by remember { mutableStateOf<DebtRecordEntity?>(null) }
 
   var showWorkDialog by remember { mutableStateOf(false) }
   var editingWorkEntry by remember { mutableStateOf<WorkEntryEntity?>(null) }
@@ -231,6 +239,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
       Triple(MainSection.DASHBOARD, strings.navDashboard, HisabIcons.DashboardFilled to HisabIcons.DashboardOutlined),
       Triple(MainSection.PERSONAL, strings.navPersonal, HisabIcons.WalletFilled to HisabIcons.WalletOutlined),
       Triple(MainSection.WORK, strings.navWork, HisabIcons.WorkFilled to HisabIcons.WorkOutlined),
+      Triple(MainSection.REPORTS, strings.navReports, HisabIcons.ReportsFilled to HisabIcons.ReportsOutlined),
     )
 
   MyHisabTheme(themeMode = state.themeMode, language = state.language) {
@@ -300,7 +309,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                         contentDescription = label,
                       )
                     },
-                    label = { Text(label) },
+                    label = { Text(label, maxLines = 1) },
                     modifier = Modifier.testTag("nav_${section.name.lowercase()}"),
                   )
                 }
@@ -308,19 +317,20 @@ fun MyHisabApp(viewModel: HisabViewModel) {
             }
           },
           floatingActionButton = {
-            if (!showSettings && currentSection != MainSection.DASHBOARD) {
+            if (!showSettings && (currentSection == MainSection.PERSONAL || currentSection == MainSection.WORK)) {
               FloatingActionButton(
                 onClick = {
                   when (currentSection) {
                     MainSection.PERSONAL -> {
                       editingPersonalTx = null
+                      initialPersonalTxType = TransactionType.EXPENSE
                       showPersonalDialog = true
                     }
                     MainSection.WORK -> {
                       editingWorkEntry = null
                       showWorkDialog = true
                     }
-                    MainSection.DASHBOARD -> Unit
+                    MainSection.DASHBOARD, MainSection.REPORTS -> Unit
                   }
                 },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -347,7 +357,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                         contentDescription = label,
                       )
                     },
-                    label = { Text(label) },
+                    label = { Text(label, maxLines = 1) },
                     modifier = Modifier.testTag("rail_${section.name.lowercase()}"),
                   )
                 }
@@ -362,8 +372,6 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                 onThemeModeChange = viewModel::setThemeMode,
                 onWeeklyOffDayChange = viewModel::setWeeklyOffDay,
                 onBenefitsRateChange = viewModel::setBenefitsRateBps,
-                onDefaultPersonalCurrencyChange = viewModel::setDefaultPersonalCurrency,
-                onDefaultWorkCurrencyChange = viewModel::setDefaultWorkCurrency,
                 onAddCustomCategory = { showCustomCategoryDialog = true },
                 onDeleteCustomCategory = viewModel::deleteCustomCategory,
                 onExportJsonBackup = {
@@ -386,15 +394,18 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                     onSelectMonthYear = viewModel::selectMonthYear,
                     onQuickAddPersonal = {
                       editingPersonalTx = null
+                      initialPersonalTxType = TransactionType.EXPENSE
                       showPersonalDialog = true
                     },
                     onQuickAddWork = {
                       editingWorkEntry = null
                       showWorkDialog = true
                     },
+                    onEditMonthlyBudget = { showBudgetDialog = true },
                     onExportMonthlyPdf = triggerMonthlyPdf,
                     onNavigatePersonal = { currentSection = MainSection.PERSONAL },
                     onNavigateWork = { currentSection = MainSection.WORK },
+                    onNavigateReports = { currentSection = MainSection.REPORTS },
                     modifier = Modifier.weight(1f),
                   )
 
@@ -406,13 +417,12 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                     onSelectMonthYear = viewModel::selectMonthYear,
                     onSearchQueryChange = viewModel::updateSearchQuery,
                     onTypeFilterChange = viewModel::setTypeFilter,
-                    onCurrencyFilterChange = viewModel::setCurrencyFilter,
                     onCategoryFilterChange = viewModel::setCategoryFilter,
                     onDateFilterChange = viewModel::setExactDateFilter,
                     onClearFilters = viewModel::clearPersonalFilters,
-                    onReportPeriodChange = viewModel::setPersonalReportPeriod,
-                    onAddTransaction = {
+                    onAddTransaction = { txType ->
                       editingPersonalTx = null
+                      initialPersonalTxType = txType
                       showPersonalDialog = true
                     },
                     onEditTransaction = { tx ->
@@ -420,6 +430,16 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                       showPersonalDialog = true
                     },
                     onDeleteTransaction = viewModel::deletePersonalTransaction,
+                    onEditMonthlyBudget = { showBudgetDialog = true },
+                    onAddSavings = {
+                      editingSavings = null
+                      showSavingsDialog = true
+                    },
+                    onEditSavings = { rec ->
+                      editingSavings = rec
+                      showSavingsDialog = true
+                    },
+                    onDeleteSavings = viewModel::deleteSavingsRecord,
                     onAddDebt = {
                       editingDebt = null
                       showDebtDialog = true
@@ -428,9 +448,9 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                       editingDebt = d
                       showDebtDialog = true
                     },
+                    onRecordDebtPayment = { d -> payingDebt = d },
                     onToggleDebtSettled = viewModel::toggleDebtSettled,
                     onDeleteDebt = viewModel::deleteDebt,
-                    onExportPersonalCsv = triggerPersonalCsv,
                     modifier = Modifier.weight(1f),
                   )
 
@@ -454,6 +474,20 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                     onExportMonthlyPdf = triggerMonthlyPdf,
                     modifier = Modifier.weight(1f),
                   )
+
+                MainSection.REPORTS ->
+                  ReportsScreen(
+                    state = state,
+                    onPreviousMonth = viewModel::previousMonth,
+                    onNextMonth = viewModel::nextMonth,
+                    onSelectMonthYear = viewModel::selectMonthYear,
+                    onPersonalReportPeriodChange = viewModel::setPersonalReportPeriod,
+                    onWorkReportPeriodChange = viewModel::setWorkReportPeriod,
+                    onExportPersonalCsv = triggerPersonalCsv,
+                    onExportWorkCsv = triggerWorkCsv,
+                    onExportMonthlyPdf = triggerMonthlyPdf,
+                    modifier = Modifier.weight(1f),
+                  )
               }
             }
           }
@@ -463,18 +497,53 @@ fun MyHisabApp(viewModel: HisabViewModel) {
         if (showPersonalDialog) {
           PersonalTransactionDialog(
             existing = editingPersonalTx,
+            initialType = initialPersonalTxType,
             categories = state.categories,
-            defaultCurrency = CurrencyCode.fromCode(state.settings.defaultPersonalCurrency) ?: CurrencyCode.SAR,
             language = state.language,
             onDismiss = {
               showPersonalDialog = false
               editingPersonalTx = null
             },
             onAddCustomCategory = { showCustomCategoryDialog = true },
-            onSave = { id, date, title, amountMinor, currency, type, catId, notes ->
-              viewModel.savePersonalTransaction(id, date, title, amountMinor, currency, type, catId, notes)
+            onSave = { id, date, title, amountMinor, type, catId, notes ->
+              viewModel.savePersonalTransaction(id, date, title, amountMinor, type, catId, notes)
               showPersonalDialog = false
               editingPersonalTx = null
+            },
+          )
+        }
+
+        if (showBudgetDialog) {
+          val existingBudget =
+            remember(state.allMonthlyBudgets, state.selectedYearMonthKey) {
+              state.allMonthlyBudgets.firstOrNull { it.yearMonth == state.selectedYearMonthKey }
+            }
+          MonthlyBudgetDialog(
+            year = state.selectedYear,
+            month = state.selectedMonth,
+            existing = existingBudget,
+            currentMonthExpensesMinor = state.personalMonthSummary.expenseMinor,
+            language = state.language,
+            onDismiss = { showBudgetDialog = false },
+            onSave = { budgetMinor, notes ->
+              viewModel.saveMonthlyBudget(state.selectedYear, state.selectedMonth, budgetMinor, notes)
+              showBudgetDialog = false
+            },
+          )
+        }
+
+        if (showSavingsDialog) {
+          SavingsDialog(
+            existing = editingSavings,
+            language = state.language,
+            onDismiss = {
+              showSavingsDialog = false
+              editingSavings = null
+            },
+            onSave = { id, date, title, direction, amountMinor, notes ->
+              viewModel.saveSavingsRecord(id, date, title, direction, amountMinor, notes)
+              showSavingsDialog = false
+              editingSavings = null
             },
           )
         }
@@ -482,16 +551,27 @@ fun MyHisabApp(viewModel: HisabViewModel) {
         if (showDebtDialog) {
           DebtDialog(
             existing = editingDebt,
-            defaultCurrency = CurrencyCode.fromCode(state.settings.defaultPersonalCurrency) ?: CurrencyCode.SAR,
             language = state.language,
             onDismiss = {
               showDebtDialog = false
               editingDebt = null
             },
-            onSave = { id, person, dir, amountMinor, currency, date, dueDate, settled, notes ->
-              viewModel.saveDebt(id, person, dir, amountMinor, currency, date, dueDate, settled, notes)
+            onSave = { id, person, dir, amountMinor, paidMinor, date, dueDate, settled, notes ->
+              viewModel.saveDebt(id, person, dir, amountMinor, paidMinor, date, dueDate, settled, notes)
               showDebtDialog = false
               editingDebt = null
+            },
+          )
+        }
+
+        payingDebt?.let { debt ->
+          DebtPaymentDialog(
+            debt = debt,
+            language = state.language,
+            onDismiss = { payingDebt = null },
+            onConfirmPayment = { paymentMinor ->
+              viewModel.recordDebtPayment(debt.id, paymentMinor)
+              payingDebt = null
             },
           )
         }
@@ -500,7 +580,6 @@ fun MyHisabApp(viewModel: HisabViewModel) {
           WorkEntryDialog(
             existing = editingWorkEntry,
             allWorkEntries = state.allWorkEntries,
-            defaultCurrency = CurrencyCode.fromCode(state.settings.defaultWorkCurrency) ?: CurrencyCode.SAR,
             weeklyOffDay = state.settings.weeklyOffDay,
             benefitsRateBps = state.settings.benefitsRateBps,
             language = state.language,
@@ -508,8 +587,8 @@ fun MyHisabApp(viewModel: HisabViewModel) {
               showWorkDialog = false
               editingWorkEntry = null
             },
-            onSave = { id, date, currency, amountMinor, customers, status, notes, onResult ->
-              viewModel.saveWorkEntry(id, date, currency, amountMinor, customers, status, notes, onResult)
+            onSave = { id, date, amountMinor, customers, status, notes, onResult ->
+              viewModel.saveWorkEntry(id, date, amountMinor, customers, status, notes, onResult)
             },
           )
         }

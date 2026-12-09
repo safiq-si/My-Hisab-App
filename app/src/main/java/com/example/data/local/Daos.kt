@@ -60,6 +60,42 @@ interface WorkEntryDao {
 }
 
 @Dao
+interface MonthlyBudgetDao {
+  @Query("SELECT * FROM monthly_budgets ORDER BY yearMonth DESC")
+  fun observeAll(): Flow<List<MonthlyBudgetEntity>>
+
+  @Query("SELECT * FROM monthly_budgets ORDER BY yearMonth DESC")
+  suspend fun getAllOnce(): List<MonthlyBudgetEntity>
+
+  @Query("SELECT * FROM monthly_budgets WHERE yearMonth = :yearMonth LIMIT 1")
+  suspend fun getByYearMonth(yearMonth: String): MonthlyBudgetEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(entity: MonthlyBudgetEntity)
+
+  @Query("DELETE FROM monthly_budgets WHERE yearMonth = :yearMonth")
+  suspend fun deleteByYearMonth(yearMonth: String)
+}
+
+@Dao
+interface SavingsRecordDao {
+  @Query("SELECT * FROM savings_records ORDER BY dateIso DESC, createdAt DESC")
+  fun observeAll(): Flow<List<SavingsRecordEntity>>
+
+  @Query("SELECT * FROM savings_records ORDER BY dateIso DESC, createdAt DESC")
+  suspend fun getAllOnce(): List<SavingsRecordEntity>
+
+  @Query("SELECT * FROM savings_records WHERE id = :id LIMIT 1")
+  suspend fun getById(id: String): SavingsRecordEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(entity: SavingsRecordEntity)
+
+  @Query("DELETE FROM savings_records WHERE id = :id")
+  suspend fun deleteById(id: String)
+}
+
+@Dao
 interface CategoryDao {
   @Query("SELECT * FROM categories ORDER BY isDefault DESC, nameEn ASC")
   fun observeAll(): Flow<List<CategoryEntity>>

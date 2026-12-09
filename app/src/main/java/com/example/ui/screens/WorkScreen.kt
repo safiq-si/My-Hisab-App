@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,11 +44,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,13 +59,13 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.CurrencyCode
 import com.example.domain.model.HisabDate
 import com.example.domain.model.MoneyMath
-import com.example.domain.model.WorkPeriodRow
+import com.example.domain.model.WorkPeriodReportRow
 import com.example.domain.model.WorkReportPeriod
 import com.example.domain.model.WorkStatus
-import com.example.ui.components.CurrencyPillBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
+import com.example.ui.components.SarPillBadge
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
@@ -89,14 +87,13 @@ fun WorkScreen(
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalStrings.current
-  val colors = LocalHisabColors.current
   val lang = state.language
-  var activeSubTab by remember { mutableIntStateOf(0) } // 0 = Spreadsheet Table, 1 = Card List, 2 = Reports
+  var activeSubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Table, 1 = Daily History, 2 = Summary
   var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
   val sortedMonthEntries =
     remember(state.monthWorkEntries) {
-      state.monthWorkEntries.sortedWith(compareBy<WorkEntryEntity> { it.dateIso }.thenBy { it.currency })
+      state.monthWorkEntries.sortedBy { it.dateIso }
     }
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -116,15 +113,15 @@ fun WorkScreen(
         )
       }
 
-      // Monthly Work Summary Card (Separate SAR & BDT)
+      // Monthly Work Summary Card (Work Records Only — SAR Only)
       item {
         WorkMonthSummaryStrip(state = state)
       }
 
-      // Sub-tab switcher: Table | List | Reports
+      // Sub-tab switcher: Table | Daily History | Summary
       item {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-          val tabs = listOf(strings.tabSpreadsheet, strings.tabList, strings.tabWorkReports)
+          val tabs = listOf(strings.tabSpreadsheet, strings.tabList, strings.tabWorkSummary)
           tabs.forEachIndexed { idx, label ->
             SegmentedButton(
               selected = activeSubTab == idx,
@@ -187,7 +184,11 @@ fun WorkScreen(
         }
 
         2 -> {
-          // Period Chips: Daily / Weekly / Monthly / Yearly + CSV / PDF Export
+          // Yearly Work Summary Card + Period Reports (Daily / Weekly / Monthly / Yearly) + CSV / PDF
+          item {
+            WorkYearlySummaryCard(state = state)
+          }
+
           item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(
@@ -269,6 +270,7 @@ fun WorkScreen(
             pendingDeleteId = null
           },
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("work_delete_confirm_button"),
         ) {
           Text(strings.delete)
         }
@@ -286,6 +288,7 @@ private fun WorkMonthSummaryStrip(state: HisabUiState) {
   val colors = LocalHisabColors.current
   val lang = state.language
   val numFont = numericFontFamily(lang)
+  val w = state.workMonthSummary
   val rateLabel = MoneyMath.formatBpsAsPercent(state.settings.benefitsRateBps, lang)
 
   Card(
@@ -298,83 +301,164 @@ private fun WorkMonthSummaryStrip(state: HisabUiState) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          "${strings.workingDays}: ${MoneyMath.localizeDigits(state.workMonthWorkingDays.toString(), lang)}",
-          style = MaterialTheme.typography.labelLarge,
-          color = colors.income,
-        )
-        Text(
-          "${strings.offDays}: ${MoneyMath.localizeDigits(state.workMonthOffDays.toString(), lang)}",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-          "${strings.customers}: ${MoneyMath.localizeDigits(state.workMonthTotalCustomers.toString(), lang)}",
+          text = strings.workRecordsOnlyBadge,
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
         )
+        SarPillBadge(lang)
       }
 
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // SAR Box
+        // Total Work Amount Box
         Surface(
           modifier = Modifier.weight(1f),
           shape = RoundedCornerShape(14.dp),
           color = colors.sarContainer.copy(alpha = 0.55f),
         ) {
           Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CurrencyPillBadge(CurrencyCode.SAR, lang)
             Text(
-              text = MoneyMath.formatCurrency(state.workMonthSar.totalAmountMinor, CurrencyCode.SAR, lang),
+              text = strings.workAmount,
+              style = MaterialTheme.typography.labelMedium,
+              color = colors.sarAccent,
+            )
+            Text(
+              text = MoneyMath.formatCurrency(w.totalWorkAmountMinor, CurrencyCode.SAR, lang),
               style = MaterialTheme.typography.titleMedium,
               fontFamily = numFont,
               fontWeight = FontWeight.Bold,
               color = colors.sarAccent,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = "${strings.benefits} ($rateLabel): ${MoneyMath.formatCurrency(state.workMonthSar.benefitsMinor, CurrencyCode.SAR, lang)}",
-              style = MaterialTheme.typography.labelSmall,
-              fontFamily = numFont,
-              color = colors.benefits,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("work_summary_total_amount"),
             )
           }
         }
 
-        // BDT Box
+        // Calculated Benefits Box
         Surface(
           modifier = Modifier.weight(1f),
           shape = RoundedCornerShape(14.dp),
-          color = colors.bdtContainer.copy(alpha = 0.55f),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
         ) {
           Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CurrencyPillBadge(CurrencyCode.BDT, lang)
             Text(
-              text = MoneyMath.formatCurrency(state.workMonthBdt.totalAmountMinor, CurrencyCode.BDT, lang),
+              text = "${strings.benefits} ($rateLabel)",
+              style = MaterialTheme.typography.labelMedium,
+              color = colors.benefits,
+            )
+            Text(
+              text = MoneyMath.formatCurrency(w.benefitsMinor, CurrencyCode.SAR, lang),
               style = MaterialTheme.typography.titleMedium,
               fontFamily = numFont,
               fontWeight = FontWeight.Bold,
-              color = colors.bdtAccent,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = "${strings.benefits} ($rateLabel): ${MoneyMath.formatCurrency(state.workMonthBdt.benefitsMinor, CurrencyCode.BDT, lang)}",
-              style = MaterialTheme.typography.labelSmall,
-              fontFamily = numFont,
               color = colors.benefits,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("work_summary_benefits"),
             )
           }
         }
       }
+
+      // Clear Benefits Calculation Basis & Not-Deducted Notice
+      Text(
+        text =
+          "${strings.benefitsBasisFormat}: $rateLabel × " +
+            "${MoneyMath.formatCurrency(w.totalWorkAmountMinor, CurrencyCode.SAR, lang)} = " +
+            "${MoneyMath.formatCurrency(w.benefitsMinor, CurrencyCode.SAR, lang)}. ${strings.benefitsNotDeductedNote}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          "${strings.workingDays}: ${MoneyMath.localizeDigits(w.workingDays.toString(), lang)}",
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.income,
+        )
+        Text(
+          "${strings.offDays}: ${MoneyMath.localizeDigits(w.offDays.toString(), lang)}",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          "${strings.customers}: ${MoneyMath.localizeDigits(w.totalCustomers.toString(), lang)}",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun WorkYearlySummaryCard(state: HisabUiState) {
+  val strings = LocalStrings.current
+  val colors = LocalHisabColors.current
+  val lang = state.language
+  val numFont = numericFontFamily(lang)
+  val y = state.workYearSummary
+  val rateLabel = MoneyMath.formatBpsAsPercent(state.settings.benefitsRateBps, lang)
+
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("work_year_summary_card"),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "${strings.yearlyTotal} (${MoneyMath.localizeDigits(state.selectedYear.toString(), lang)})",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+        )
+        SarPillBadge(lang)
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(strings.workAmount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(
+            text = MoneyMath.formatCurrency(y.totalWorkAmountMinor, CurrencyCode.SAR, lang),
+            style = MaterialTheme.typography.titleSmall,
+            fontFamily = numFont,
+            fontWeight = FontWeight.Bold,
+            color = colors.sarAccent,
+          )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text("${strings.benefits} ($rateLabel)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(
+            text = MoneyMath.formatCurrency(y.benefitsMinor, CurrencyCode.SAR, lang),
+            style = MaterialTheme.typography.titleSmall,
+            fontFamily = numFont,
+            fontWeight = FontWeight.Bold,
+            color = colors.benefits,
+          )
+        }
+      }
+      Text(
+        text =
+          "${strings.workingDays}: ${MoneyMath.localizeDigits(y.workingDays.toString(), lang)} • " +
+            "${strings.offDays}: ${MoneyMath.localizeDigits(y.offDays.toString(), lang)} • " +
+            "${strings.customers}: ${MoneyMath.localizeDigits(y.totalCustomers.toString(), lang)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }
@@ -392,6 +476,7 @@ private fun WorkSpreadsheetTable(
   val numFont = numericFontFamily(lang)
   val todayIso = remember { HisabDate.today().toIso() }
   val rateBps = state.settings.benefitsRateBps
+  val w = state.workMonthSummary
 
   Card(
     modifier = Modifier.fillMaxWidth().testTag("work_spreadsheet_table"),
@@ -400,7 +485,7 @@ private fun WorkSpreadsheetTable(
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-      // Spreadsheet Header Row
+      // Spreadsheet Header Row (SAR only)
       Row(
         modifier =
           Modifier.background(MaterialTheme.colorScheme.primary)
@@ -410,10 +495,9 @@ private fun WorkSpreadsheetTable(
         TableHeaderCell(strings.date, 92.dp)
         TableHeaderCell(strings.day, 64.dp)
         TableHeaderCell(strings.status, 86.dp)
-        TableHeaderCell(strings.currency, 54.dp)
-        TableHeaderCell(strings.amount, 106.dp, TextAlign.End)
-        TableHeaderCell(strings.customers, 66.dp, TextAlign.End)
-        TableHeaderCell("${strings.benefits} (${MoneyMath.formatBpsAsPercent(rateBps, lang)})", 112.dp, TextAlign.End)
+        TableHeaderCell(strings.amount, 114.dp, TextAlign.End)
+        TableHeaderCell(strings.customers, 68.dp, TextAlign.End)
+        TableHeaderCell("${strings.benefits} (${MoneyMath.formatBpsAsPercent(rateBps, lang)})", 118.dp, TextAlign.End)
         TableHeaderCell(strings.notes, 130.dp)
         TableHeaderCell("", 74.dp)
       }
@@ -421,7 +505,6 @@ private fun WorkSpreadsheetTable(
       // Data Rows
       entries.forEachIndexed { idx, entry ->
         val status = WorkStatus.fromKey(entry.workStatus) ?: WorkStatus.WORKING_DAY
-        val cur = CurrencyCode.fromCode(entry.currency) ?: CurrencyCode.SAR
         val benefitsMinor =
           if (status == WorkStatus.WORKING_DAY) {
             MoneyMath.calculateBenefitsMinor(entry.amountMinor, rateBps)
@@ -467,18 +550,11 @@ private fun WorkSpreadsheetTable(
             maxLines = 1,
           )
           Text(
-            text = cur.code,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (cur == CurrencyCode.SAR) colors.sarAccent else colors.bdtAccent,
-            modifier = Modifier.width(54.dp),
-          )
-          Text(
-            text = if (status == WorkStatus.OFF_DAY) "—" else MoneyMath.formatCurrency(entry.amountMinor, cur, lang),
+            text = if (status == WorkStatus.OFF_DAY) "—" else MoneyMath.formatCurrency(entry.amountMinor, CurrencyCode.SAR, lang),
             style = MaterialTheme.typography.bodySmall,
             fontFamily = numFont,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(106.dp),
+            modifier = Modifier.width(114.dp),
             maxLines = 1,
           )
           Text(
@@ -486,16 +562,16 @@ private fun WorkSpreadsheetTable(
             style = MaterialTheme.typography.bodySmall,
             fontFamily = numFont,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(66.dp),
+            modifier = Modifier.width(68.dp),
           )
           Text(
-            text = if (status == WorkStatus.OFF_DAY) "—" else MoneyMath.formatCurrency(benefitsMinor, cur, lang),
+            text = if (status == WorkStatus.OFF_DAY) "—" else MoneyMath.formatCurrency(benefitsMinor, CurrencyCode.SAR, lang),
             style = MaterialTheme.typography.bodySmall,
             fontFamily = numFont,
             color = colors.benefits,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(112.dp),
+            modifier = Modifier.width(118.dp),
             maxLines = 1,
           )
           Text(
@@ -518,28 +594,55 @@ private fun WorkSpreadsheetTable(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
       }
 
-      // Separate Monthly Total Footer Rows — SAR and BDT NEVER combined
-      SpreadsheetTotalFooterRow(
-        label = "${strings.monthlyTotal} (SAR)",
-        currency = CurrencyCode.SAR,
-        amountMinor = state.workMonthSar.totalAmountMinor,
-        customers = state.workMonthSar.totalCustomers,
-        benefitsMinor = state.workMonthSar.benefitsMinor,
-        workingDays = state.workMonthSar.workingDays,
-        offDays = state.workMonthSar.offDays,
-        language = lang,
-      )
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SpreadsheetTotalFooterRow(
-        label = "${strings.monthlyTotal} (BDT)",
-        currency = CurrencyCode.BDT,
-        amountMinor = state.workMonthBdt.totalAmountMinor,
-        customers = state.workMonthBdt.totalCustomers,
-        benefitsMinor = state.workMonthBdt.benefitsMinor,
-        workingDays = state.workMonthBdt.workingDays,
-        offDays = state.workMonthBdt.offDays,
-        language = lang,
-      )
+      // Monthly Total Footer Row (SAR Only)
+      Row(
+        modifier =
+          Modifier.background(colors.sarContainer.copy(alpha = 0.45f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "${strings.monthlyTotal} (SAR)",
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+          color = colors.sarAccent,
+          modifier = Modifier.width(242.dp),
+        )
+        Text(
+          text = MoneyMath.formatCurrency(w.totalWorkAmountMinor, CurrencyCode.SAR, lang),
+          style = MaterialTheme.typography.labelMedium,
+          fontFamily = numFont,
+          fontWeight = FontWeight.Bold,
+          color = colors.sarAccent,
+          textAlign = TextAlign.End,
+          modifier = Modifier.width(114.dp),
+        )
+        Text(
+          text = MoneyMath.localizeDigits(w.totalCustomers.toString(), lang),
+          style = MaterialTheme.typography.labelMedium,
+          fontFamily = numFont,
+          fontWeight = FontWeight.Bold,
+          textAlign = TextAlign.End,
+          modifier = Modifier.width(68.dp),
+        )
+        Text(
+          text = MoneyMath.formatCurrency(w.benefitsMinor, CurrencyCode.SAR, lang),
+          style = MaterialTheme.typography.labelMedium,
+          fontFamily = numFont,
+          fontWeight = FontWeight.Bold,
+          color = colors.benefits,
+          textAlign = TextAlign.End,
+          modifier = Modifier.width(118.dp),
+        )
+        Text(
+          text =
+            "${strings.workingDays}: ${MoneyMath.localizeDigits(w.workingDays.toString(), lang)} • " +
+              "${strings.offDays}: ${MoneyMath.localizeDigits(w.offDays.toString(), lang)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.width(204.dp).padding(start = 10.dp),
+        )
+      }
     }
   }
 }
@@ -559,75 +662,6 @@ private fun TableHeaderCell(text: String, width: androidx.compose.ui.unit.Dp, al
 }
 
 @Composable
-private fun SpreadsheetTotalFooterRow(
-  label: String,
-  currency: CurrencyCode,
-  amountMinor: Long,
-  customers: Int,
-  benefitsMinor: Long,
-  workingDays: Int,
-  offDays: Int,
-  language: AppLanguage,
-) {
-  val colors = LocalHisabColors.current
-  val numFont = numericFontFamily(language)
-  val bg = if (currency == CurrencyCode.SAR) colors.sarContainer.copy(alpha = 0.45f) else colors.bdtContainer.copy(alpha = 0.45f)
-  val accent = if (currency == CurrencyCode.SAR) colors.sarAccent else colors.bdtAccent
-
-  Row(
-    modifier = Modifier.background(bg).padding(horizontal = 12.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = FontWeight.Bold,
-      color = accent,
-      modifier = Modifier.width(242.dp),
-    )
-    Text(
-      text = currency.code,
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.Bold,
-      color = accent,
-      modifier = Modifier.width(54.dp),
-    )
-    Text(
-      text = MoneyMath.formatCurrency(amountMinor, currency, language),
-      style = MaterialTheme.typography.labelMedium,
-      fontFamily = numFont,
-      fontWeight = FontWeight.Bold,
-      color = accent,
-      textAlign = TextAlign.End,
-      modifier = Modifier.width(106.dp),
-    )
-    Text(
-      text = MoneyMath.localizeDigits(customers.toString(), language),
-      style = MaterialTheme.typography.labelMedium,
-      fontFamily = numFont,
-      fontWeight = FontWeight.Bold,
-      textAlign = TextAlign.End,
-      modifier = Modifier.width(66.dp),
-    )
-    Text(
-      text = MoneyMath.formatCurrency(benefitsMinor, currency, language),
-      style = MaterialTheme.typography.labelMedium,
-      fontFamily = numFont,
-      fontWeight = FontWeight.Bold,
-      color = colors.benefits,
-      textAlign = TextAlign.End,
-      modifier = Modifier.width(112.dp),
-    )
-    Text(
-      text = "W:${MoneyMath.localizeDigits(workingDays.toString(), language)} / Off:${MoneyMath.localizeDigits(offDays.toString(), language)}",
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.width(204.dp).padding(start = 10.dp),
-    )
-  }
-}
-
-@Composable
 private fun WorkEntryCardItem(
   entry: WorkEntryEntity,
   benefitsRateBps: Int,
@@ -637,7 +671,6 @@ private fun WorkEntryCardItem(
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
-  val cur = CurrencyCode.fromCode(entry.currency) ?: CurrencyCode.SAR
   val status = WorkStatus.fromKey(entry.workStatus) ?: WorkStatus.WORKING_DAY
   val dayName =
     if (language == AppLanguage.BN) AccountingCalculator.dayNameBn(entry.dayOfWeek)
@@ -664,17 +697,11 @@ private fun WorkEntryCardItem(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "${formatHisabDateDisplay(entry.dateIso, language)} • $dayName",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-          )
-          CurrencyPillBadge(cur, language)
-        }
+        Text(
+          text = "${formatHisabDateDisplay(entry.dateIso, language)} • $dayName",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+        )
         Text(
           text =
             if (status == WorkStatus.OFF_DAY) {
@@ -697,14 +724,16 @@ private fun WorkEntryCardItem(
       }
       Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          text = if (status == WorkStatus.OFF_DAY) strings.offDay else MoneyMath.formatCurrency(entry.amountMinor, cur, language),
+          text =
+            if (status == WorkStatus.OFF_DAY) strings.offDay
+            else MoneyMath.formatCurrency(entry.amountMinor, CurrencyCode.SAR, language),
           style = MaterialTheme.typography.titleMedium,
           fontFamily = numericFontFamily(language),
           fontWeight = FontWeight.Bold,
         )
         if (status == WorkStatus.WORKING_DAY) {
           Text(
-            text = "${strings.benefits}: ${MoneyMath.formatCurrency(benefitsMinor, cur, language)}",
+            text = "${strings.benefits}: ${MoneyMath.formatCurrency(benefitsMinor, CurrencyCode.SAR, language)}",
             style = MaterialTheme.typography.labelSmall,
             fontFamily = numericFontFamily(language),
             color = colors.benefits,
@@ -720,13 +749,14 @@ private fun WorkEntryCardItem(
 
 @Composable
 private fun WorkPeriodReportCard(
-  row: WorkPeriodRow,
+  row: WorkPeriodReportRow,
   benefitsRateBps: Int,
   language: AppLanguage,
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
   val numFont = numericFontFamily(language)
+  val s = row.summary
 
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -745,42 +775,41 @@ private fun WorkPeriodReportCard(
           style = MaterialTheme.typography.titleMedium,
         )
         Text(
-          text = "${strings.workingDays}: ${MoneyMath.localizeDigits(row.totalWorkingDays.toString(), language)} • ${strings.offDays}: ${MoneyMath.localizeDigits(row.totalOffDays.toString(), language)} • ${strings.customers}: ${MoneyMath.localizeDigits(row.totalCustomers.toString(), language)}",
+          text =
+            "${strings.workingDays}: ${MoneyMath.localizeDigits(s.workingDays.toString(), language)} • " +
+              "${strings.offDays}: ${MoneyMath.localizeDigits(s.offDays.toString(), language)} • " +
+              "${strings.customers}: ${MoneyMath.localizeDigits(s.totalCustomers.toString(), language)}",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          CurrencyPillBadge(CurrencyCode.SAR, language)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(strings.workAmount, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           Text(
-            text = MoneyMath.formatCurrency(row.sarSummary.totalAmountMinor, CurrencyCode.SAR, language),
+            text = MoneyMath.formatCurrency(s.totalWorkAmountMinor, CurrencyCode.SAR, language),
             style = MaterialTheme.typography.titleSmall,
             fontFamily = numFont,
             fontWeight = FontWeight.Bold,
             color = colors.sarAccent,
           )
-          Text(
-            text = "${strings.benefits} (${MoneyMath.formatBpsAsPercent(benefitsRateBps, language)}): ${MoneyMath.formatCurrency(row.sarSummary.benefitsMinor, CurrencyCode.SAR, language)}",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = numFont,
-            color = colors.benefits,
-          )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          CurrencyPillBadge(CurrencyCode.BDT, language)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = MoneyMath.formatCurrency(row.bdtSummary.totalAmountMinor, CurrencyCode.BDT, language),
+            text = "${strings.benefits} (${MoneyMath.formatBpsAsPercent(benefitsRateBps, language)})",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = MoneyMath.formatCurrency(s.benefitsMinor, CurrencyCode.SAR, language),
             style = MaterialTheme.typography.titleSmall,
             fontFamily = numFont,
             fontWeight = FontWeight.Bold,
-            color = colors.bdtAccent,
-          )
-          Text(
-            text = "${strings.benefits} (${MoneyMath.formatBpsAsPercent(benefitsRateBps, language)}): ${MoneyMath.formatCurrency(row.bdtSummary.benefitsMinor, CurrencyCode.BDT, language)}",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = numFont,
             color = colors.benefits,
           )
         }

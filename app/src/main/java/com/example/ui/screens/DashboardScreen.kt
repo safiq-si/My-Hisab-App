@@ -19,16 +19,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.CurrencyCode
 import com.example.domain.model.MoneyMath
-import com.example.ui.components.CurrencyPillBadge
 import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
+import com.example.ui.components.SarPillBadge
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
 import com.example.ui.theme.numericFontFamily
@@ -58,19 +61,24 @@ fun DashboardScreen(
   onSelectMonthYear: (Int, Int) -> Unit,
   onQuickAddPersonal: () -> Unit,
   onQuickAddWork: () -> Unit,
+  onEditMonthlyBudget: () -> Unit,
   onExportMonthlyPdf: () -> Unit,
   onNavigatePersonal: () -> Unit,
   onNavigateWork: () -> Unit,
+  onNavigateReports: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
   val lang = state.language
   val numFont = numericFontFamily(lang)
+  val p = state.personalMonthSummary
+  val w = state.workMonthSummary
+  val rateLabel = MoneyMath.formatBpsAsPercent(state.settings.benefitsRateBps, lang)
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-      modifier = Modifier.fillMaxSize().widthIn(max = 720.dp),
+      modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).testTag("dashboard_lazy_list"),
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -85,7 +93,7 @@ fun DashboardScreen(
         )
       }
 
-      // Hero Combined Overview Card — strictly separate SAR & BDT columns
+      // Hero Card — Clear Personal Income & Monthly Budget Snapshot (SAR Only)
       item {
         Box(
           modifier =
@@ -97,7 +105,7 @@ fun DashboardScreen(
                 )
               )
               .padding(20.dp)
-              .testTag("dashboard_combined_overview_card"),
+              .testTag("dashboard_overview_card"),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(
@@ -107,39 +115,46 @@ fun DashboardScreen(
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = strings.combinedOverview,
+                  text = strings.monthlyOverview,
                   style = MaterialTheme.typography.titleLarge,
                   color = Color.White,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                  text = strings.currenciesNeverMixedNote,
+                  text = strings.separationNote,
                   style = MaterialTheme.typography.bodySmall,
-                  color = Color.White.copy(alpha = 0.78f),
+                  color = Color.White.copy(alpha = 0.80f),
                 )
               }
             }
 
-            // Two independent currency cards side-by-side inside the hero
+            // Two distinct KPI tiles inside hero: Personal Income vs Monthly Remaining Budget
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              HeroCurrencyBlock(
-                currencyLabel = strings.sarShort,
-                personalNet = MoneyMath.formatCurrency(state.personalMonthSar.netBalanceMinor, CurrencyCode.SAR, lang),
-                workEarnings = MoneyMath.formatCurrency(state.workMonthSar.totalAmountMinor, CurrencyCode.SAR, lang),
-                benefits = MoneyMath.formatCurrency(state.workMonthSar.benefitsMinor, CurrencyCode.SAR, lang),
+              HeroStatTile(
+                title = strings.totalPersonalIncome,
+                mainValue = MoneyMath.formatCurrency(p.totalIncomeMinor, CurrencyCode.SAR, lang),
+                subText = "${strings.benefits}: ${MoneyMath.formatCurrency(p.workBenefitsMinor, CurrencyCode.SAR, lang)}",
+                accentColor = Color(0xFFFFE5A6),
                 lang = lang,
-                modifier = Modifier.weight(1f).testTag("dashboard_hero_sar"),
+                modifier = Modifier.weight(1f).testTag("dashboard_hero_income"),
               )
-              HeroCurrencyBlock(
-                currencyLabel = strings.bdtShort,
-                personalNet = MoneyMath.formatCurrency(state.personalMonthBdt.netBalanceMinor, CurrencyCode.BDT, lang),
-                workEarnings = MoneyMath.formatCurrency(state.workMonthBdt.totalAmountMinor, CurrencyCode.BDT, lang),
-                benefits = MoneyMath.formatCurrency(state.workMonthBdt.benefitsMinor, CurrencyCode.BDT, lang),
+              HeroStatTile(
+                title = strings.remainingBudget,
+                mainValue =
+                  if (p.budget.hasBudgetSet) MoneyMath.formatCurrency(p.budget.remainingMinor, CurrencyCode.SAR, lang)
+                  else strings.setBudget,
+                subText =
+                  if (p.budget.hasBudgetSet) {
+                    "${strings.monthlyBudget}: ${MoneyMath.formatCurrency(p.budget.budgetMinor, CurrencyCode.SAR, lang)}"
+                  } else {
+                    "${strings.expenses}: ${MoneyMath.formatCurrency(p.expenseMinor, CurrencyCode.SAR, lang)}"
+                  },
+                accentColor = if (p.budget.isOverBudget) Color(0xFFFCA5A5) else Color(0xFFA7F3D0),
                 lang = lang,
-                modifier = Modifier.weight(1f).testTag("dashboard_hero_bdt"),
+                modifier = Modifier.weight(1f).testTag("dashboard_hero_budget"),
               )
             }
 
@@ -183,7 +198,7 @@ fun DashboardScreen(
         }
       }
 
-      // Personal Accounting Summary Card
+      // Personal Accounting Card (Income, Budget, Expenses, Remaining, Savings)
       item {
         Card(
           onClick = onNavigatePersonal,
@@ -194,7 +209,7 @@ fun DashboardScreen(
         ) {
           Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -221,78 +236,117 @@ fun DashboardScreen(
                 }
                 Text(strings.personalSummary, style = MaterialTheme.typography.titleMedium)
               }
-              Text(
-                text = MoneyMath.localizeDigits("${state.monthPersonalTransactions.size}", lang),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontFamily = numFont,
-              )
+              SarPillBadge(lang)
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Column headers
-            Row(modifier = Modifier.fillMaxWidth()) {
-              Spacer(Modifier.weight(1f))
-              Box(modifier = Modifier.weight(1.1f), contentAlignment = Alignment.CenterEnd) {
-                CurrencyPillBadge(CurrencyCode.SAR, lang)
-              }
-              Box(modifier = Modifier.weight(1.1f), contentAlignment = Alignment.CenterEnd) {
-                CurrencyPillBadge(CurrencyCode.BDT, lang)
-              }
-            }
-
-            DualCurrencyMetricRow(
-              label = strings.income,
-              sarText = MoneyMath.formatCurrency(state.personalMonthSar.incomeMinor, CurrencyCode.SAR, lang),
-              bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.incomeMinor, CurrencyCode.BDT, lang),
+            // Income Overview
+            DashboardMetricRow(
+              label = strings.totalPersonalIncome,
+              value = MoneyMath.formatCurrency(p.totalIncomeMinor, CurrencyCode.SAR, lang),
               valueColor = colors.income,
-              lang = lang,
-            )
-            DualCurrencyMetricRow(
-              label = strings.expenses,
-              sarText = MoneyMath.formatCurrency(state.personalMonthSar.expenseMinor, CurrencyCode.SAR, lang),
-              bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.expenseMinor, CurrencyCode.BDT, lang),
-              valueColor = colors.expense,
-              lang = lang,
-            )
-            DualCurrencyMetricRow(
-              label = strings.savings,
-              sarText = MoneyMath.formatCurrency(state.personalMonthSar.savingsMinor, CurrencyCode.SAR, lang),
-              bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.savingsMinor, CurrencyCode.BDT, lang),
-              valueColor = colors.savings,
-              lang = lang,
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            DualCurrencyMetricRow(
-              label = strings.netBalance,
-              sarText = MoneyMath.formatCurrency(state.personalMonthSar.netBalanceMinor, CurrencyCode.SAR, lang, showPositiveSign = true),
-              bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.netBalanceMinor, CurrencyCode.BDT, lang, showPositiveSign = true),
-              valueColor = MaterialTheme.colorScheme.onSurface,
               lang = lang,
               isBold = true,
             )
+            DashboardMetricRow(
+              label = "  • ${strings.workBenefitsLinked}",
+              value = MoneyMath.formatCurrency(p.workBenefitsMinor, CurrencyCode.SAR, lang),
+              valueColor = colors.benefits,
+              lang = lang,
+            )
+            DashboardMetricRow(
+              label = "  • ${strings.otherManualIncome}",
+              value = MoneyMath.formatCurrency(p.manualIncomeMinor, CurrencyCode.SAR, lang),
+              valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              lang = lang,
+            )
 
-            if (
-              state.personalMonthSar.owedToMeMinor > 0L ||
-                state.personalMonthSar.owedByMeMinor > 0L ||
-                state.personalMonthBdt.owedToMeMinor > 0L ||
-                state.personalMonthBdt.owedByMeMinor > 0L
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Budget & Expenses Overview
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
             ) {
+              Text(
+                text = strings.monthlyBudget,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              TextButton(
+                onClick = onEditMonthlyBudget,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.testTag("dashboard_edit_budget_btn"),
+              ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.size(4.dp))
+                Text(if (p.budget.hasBudgetSet) strings.editBudget else strings.setBudget)
+              }
+            }
+
+            DashboardMetricRow(
+              label = strings.monthlyBudget,
+              value =
+                if (p.budget.hasBudgetSet) MoneyMath.formatCurrency(p.budget.budgetMinor, CurrencyCode.SAR, lang)
+                else strings.budgetNotSet,
+              valueColor = MaterialTheme.colorScheme.primary,
+              lang = lang,
+            )
+            DashboardMetricRow(
+              label = strings.expenses,
+              value = MoneyMath.formatCurrency(p.expenseMinor, CurrencyCode.SAR, lang),
+              valueColor = colors.expense,
+              lang = lang,
+              isBold = true,
+            )
+            if (p.budget.hasBudgetSet) {
+              DashboardMetricRow(
+                label = if (p.budget.isOverBudget) strings.overBudget else strings.remainingBudget,
+                value = MoneyMath.formatCurrency(p.budget.remainingMinor, CurrencyCode.SAR, lang),
+                valueColor = if (p.budget.isOverBudget) colors.expense else colors.income,
+                lang = lang,
+                isBold = true,
+              )
+              LinearProgressIndicator(
+                progress = { p.budget.utilizationFraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp)),
+                color = if (p.budget.isOverBudget) colors.expense else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+              )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Savings Summary
+            DashboardMetricRow(
+              label = strings.totalSavingsBalance,
+              value = MoneyMath.formatCurrency(p.savings.cumulativeBalanceMinor, CurrencyCode.SAR, lang),
+              valueColor = colors.savings,
+              lang = lang,
+              isBold = true,
+            )
+            DashboardMetricRow(
+              label = strings.savingsNetMonth,
+              value = MoneyMath.formatCurrency(p.savings.periodNetMinor, CurrencyCode.SAR, lang, showPositiveSign = true),
+              valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+              lang = lang,
+            )
+
+            // Debts & Receivables strip when any active debts exist
+            if (p.debts.receivableRemainingMinor > 0L || p.debts.payableRemainingMinor > 0L) {
               HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-              DualCurrencyMetricRow(
-                label = strings.owedToMe,
-                sarText = MoneyMath.formatCurrency(state.personalMonthSar.owedToMeMinor, CurrencyCode.SAR, lang),
-                bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.owedToMeMinor, CurrencyCode.BDT, lang),
+              DashboardMetricRow(
+                label = "${strings.owedToMe} (${strings.remainingAmount})",
+                value = MoneyMath.formatCurrency(p.debts.receivableRemainingMinor, CurrencyCode.SAR, lang),
                 valueColor = colors.income,
                 lang = lang,
               )
-              DualCurrencyMetricRow(
-                label = strings.owedByMe,
-                sarText = MoneyMath.formatCurrency(state.personalMonthSar.owedByMeMinor, CurrencyCode.SAR, lang),
-                bdtText = MoneyMath.formatCurrency(state.personalMonthBdt.owedByMeMinor, CurrencyCode.BDT, lang),
+              DashboardMetricRow(
+                label = "${strings.owedByMe} (${strings.remainingAmount})",
+                value = MoneyMath.formatCurrency(p.debts.payableRemainingMinor, CurrencyCode.SAR, lang),
                 valueColor = colors.expense,
                 lang = lang,
               )
@@ -301,9 +355,8 @@ fun DashboardScreen(
         }
       }
 
-      // Work Accounting Summary Card
+      // Work Activity Summary Card (Work Records Only — Strictly separated from Personal Expenses/Income)
       item {
-        val rateText = MoneyMath.formatBpsAsPercent(state.settings.benefitsRateBps, lang)
         Card(
           onClick = onNavigateWork,
           modifier = Modifier.fillMaxWidth().testTag("dashboard_work_summary_card"),
@@ -338,7 +391,14 @@ fun DashboardScreen(
                     modifier = Modifier.size(20.dp),
                   )
                 }
-                Text(strings.workSummary, style = MaterialTheme.typography.titleMedium)
+                Column {
+                  Text(strings.workSummary, style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    strings.workRecordsOnlyBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
               }
 
               Surface(
@@ -346,7 +406,7 @@ fun DashboardScreen(
                 color = MaterialTheme.colorScheme.secondaryContainer,
               ) {
                 Text(
-                  text = "${strings.benefits} $rateText",
+                  text = "${strings.benefits} $rateLabel",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -356,78 +416,108 @@ fun DashboardScreen(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Work Attendance & Customers Strip
+            // Work Amount + Benefits Earned Highlight Row
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                color = colors.sarContainer.copy(alpha = 0.55f),
+              ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                  Text(
+                    strings.workAmount,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Text(
+                    text = MoneyMath.formatCurrency(w.totalWorkAmountMinor, CurrencyCode.SAR, lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = numFont,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.sarAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+              ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                  Text(
+                    "${strings.benefitsEarnedFromWork} ($rateLabel)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = MoneyMath.formatCurrency(w.benefitsMinor, CurrencyCode.SAR, lang),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = numFont,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.benefits,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+
+            // Attendance & Customers Strip
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               MiniStatChip(
                 label = strings.customers,
-                value = MoneyMath.localizeDigits(state.workMonthTotalCustomers.toString(), lang),
+                value = MoneyMath.localizeDigits(w.totalCustomers.toString(), lang),
                 lang = lang,
                 modifier = Modifier.weight(1f),
               )
               MiniStatChip(
                 label = strings.workingDays,
-                value = MoneyMath.localizeDigits(state.workMonthWorkingDays.toString(), lang),
+                value = MoneyMath.localizeDigits(w.workingDays.toString(), lang),
                 lang = lang,
                 modifier = Modifier.weight(1f),
               )
               MiniStatChip(
                 label = strings.offDays,
-                value = MoneyMath.localizeDigits(state.workMonthOffDays.toString(), lang),
+                value = MoneyMath.localizeDigits(w.offDays.toString(), lang),
                 lang = lang,
                 modifier = Modifier.weight(1f),
               )
             }
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-              Spacer(Modifier.weight(1f))
-              Box(modifier = Modifier.weight(1.1f), contentAlignment = Alignment.CenterEnd) {
-                CurrencyPillBadge(CurrencyCode.SAR, lang)
-              }
-              Box(modifier = Modifier.weight(1.1f), contentAlignment = Alignment.CenterEnd) {
-                CurrencyPillBadge(CurrencyCode.BDT, lang)
-              }
-            }
-
-            DualCurrencyMetricRow(
-              label = strings.workEarnings,
-              sarText = MoneyMath.formatCurrency(state.workMonthSar.totalAmountMinor, CurrencyCode.SAR, lang),
-              bdtText = MoneyMath.formatCurrency(state.workMonthBdt.totalAmountMinor, CurrencyCode.BDT, lang),
-              valueColor = MaterialTheme.colorScheme.onSurface,
-              lang = lang,
-              isBold = true,
-            )
-            DualCurrencyMetricRow(
-              label = "${strings.benefits} ($rateText)",
-              sarText = MoneyMath.formatCurrency(state.workMonthSar.benefitsMinor, CurrencyCode.SAR, lang),
-              bdtText = MoneyMath.formatCurrency(state.workMonthBdt.benefitsMinor, CurrencyCode.BDT, lang),
-              valueColor = colors.benefits,
-              lang = lang,
-              isBold = true,
-            )
-            DualCurrencyMetricRow(
-              label = strings.customers,
-              sarText = MoneyMath.localizeDigits(state.workMonthSar.totalCustomers.toString(), lang),
-              bdtText = MoneyMath.localizeDigits(state.workMonthBdt.totalCustomers.toString(), lang),
-              valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-              lang = lang,
-            )
           }
         }
       }
 
-      // Monthly PDF Export Button
+      // Quick Reports & Monthly PDF Row
       item {
-        OutlinedButton(
-          onClick = onExportMonthlyPdf,
-          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dashboard_export_pdf_btn"),
-          shape = RoundedCornerShape(16.dp),
-        ) {
-          Icon(HisabIcons.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
-          Spacer(Modifier.size(8.dp))
-          Text(strings.exportMonthlyPdf)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedButton(
+            onClick = onNavigateReports,
+            modifier = Modifier.weight(1f).height(50.dp).testTag("dashboard_open_reports_btn"),
+            shape = RoundedCornerShape(16.dp),
+          ) {
+            Icon(HisabIcons.ReportsOutlined, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(6.dp))
+            Text(strings.navReports, maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = onExportMonthlyPdf,
+            modifier = Modifier.weight(1f).height(50.dp).testTag("dashboard_export_pdf_btn"),
+            shape = RoundedCornerShape(16.dp),
+          ) {
+            Icon(HisabIcons.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("PDF", maxLines = 1)
+          }
         }
       }
 
@@ -437,92 +527,60 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HeroCurrencyBlock(
-  currencyLabel: String,
-  personalNet: String,
-  workEarnings: String,
-  benefits: String,
+private fun HeroStatTile(
+  title: String,
+  mainValue: String,
+  subText: String,
+  accentColor: Color,
   lang: AppLanguage,
   modifier: Modifier = Modifier,
 ) {
-  val strings = LocalStrings.current
-  val numFont = numericFontFamily(lang)
   Column(
     modifier =
       modifier
         .clip(RoundedCornerShape(16.dp))
-        .background(Color.White.copy(alpha = 0.12f))
+        .background(Color.White.copy(alpha = 0.13f))
         .padding(12.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     Text(
-      text = currencyLabel,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = FontWeight.Bold,
-      color = Color(0xFFE8B949),
+      text = title,
+      style = MaterialTheme.typography.labelSmall,
+      color = Color.White.copy(alpha = 0.80f),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
-    Column {
-      Text(
-        text = strings.netBalance,
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = 0.72f),
-      )
-      Text(
-        text = personalNet,
-        style = MaterialTheme.typography.titleSmall,
-        fontFamily = numFont,
-        fontWeight = FontWeight.Bold,
-        color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-    Column {
-      Text(
-        text = strings.workEarnings,
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = 0.72f),
-      )
-      Text(
-        text = workEarnings,
-        style = MaterialTheme.typography.titleSmall,
-        fontFamily = numFont,
-        fontWeight = FontWeight.SemiBold,
-        color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-    Column {
-      Text(
-        text = strings.benefits,
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.White.copy(alpha = 0.72f),
-      )
-      Text(
-        text = benefits,
-        style = MaterialTheme.typography.labelLarge,
-        fontFamily = numFont,
-        color = Color(0xFFFFE5A6),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
+    Text(
+      text = mainValue,
+      style = MaterialTheme.typography.titleMedium,
+      fontFamily = numericFontFamily(lang),
+      fontWeight = FontWeight.Bold,
+      color = Color.White,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = subText,
+      style = MaterialTheme.typography.labelSmall,
+      fontFamily = numericFontFamily(lang),
+      color = accentColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 
 @Composable
-private fun DualCurrencyMetricRow(
+private fun DashboardMetricRow(
   label: String,
-  sarText: String,
-  bdtText: String,
+  value: String,
   valueColor: Color,
   lang: AppLanguage,
   isBold: Boolean = false,
 ) {
-  val numFont = numericFontFamily(lang)
   Row(
     modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
@@ -535,26 +593,12 @@ private fun DualCurrencyMetricRow(
       overflow = TextOverflow.Ellipsis,
     )
     Text(
-      text = sarText,
+      text = value,
       style = MaterialTheme.typography.bodyMedium,
-      fontFamily = numFont,
+      fontFamily = numericFontFamily(lang),
       fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
       color = valueColor,
-      modifier = Modifier.weight(1.1f),
       maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = androidx.compose.ui.text.style.TextAlign.End,
-    )
-    Text(
-      text = bdtText,
-      style = MaterialTheme.typography.bodyMedium,
-      fontFamily = numFont,
-      fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
-      color = valueColor,
-      modifier = Modifier.weight(1.1f),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = androidx.compose.ui.text.style.TextAlign.End,
     )
   }
 }

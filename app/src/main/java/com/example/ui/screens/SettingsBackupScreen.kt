@@ -53,13 +53,12 @@ import androidx.compose.ui.unit.dp
 import com.example.data.export.BackupValidationBundle
 import com.example.domain.model.AccountingCalculator
 import com.example.domain.model.AppLanguage
-import com.example.domain.model.CurrencyCode
 import com.example.domain.model.DuplicateStrategy
 import com.example.domain.model.MoneyMath
 import com.example.domain.model.ThemeMode
 import com.example.ui.components.CategoryIconBadge
-import com.example.ui.components.CurrencySelectorRow
 import com.example.ui.components.HisabIcons
+import com.example.ui.components.SarPillBadge
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.numericFontFamily
 import com.example.ui.viewmodel.HisabUiState
@@ -73,8 +72,6 @@ fun SettingsBackupScreen(
   onThemeModeChange: (ThemeMode) -> Unit,
   onWeeklyOffDayChange: (Int) -> Unit,
   onBenefitsRateChange: (Int) -> Unit,
-  onDefaultPersonalCurrencyChange: (CurrencyCode) -> Unit,
-  onDefaultWorkCurrencyChange: (CurrencyCode) -> Unit,
   onAddCustomCategory: () -> Unit,
   onDeleteCustomCategory: (String) -> Unit,
   onExportJsonBackup: () -> Unit,
@@ -132,16 +129,16 @@ fun SettingsBackupScreen(
         SettingsCard(title = strings.languageSection) {
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(
-              selected = lang == AppLanguage.EN,
-              onClick = { onLanguageChange(AppLanguage.EN) },
-              label = { Text("English") },
-              modifier = Modifier.weight(1f).testTag("settings_lang_en"),
-            )
-            FilterChip(
               selected = lang == AppLanguage.BN,
               onClick = { onLanguageChange(AppLanguage.BN) },
               label = { Text("বাংলা (Bengali)") },
               modifier = Modifier.weight(1f).testTag("settings_lang_bn"),
+            )
+            FilterChip(
+              selected = lang == AppLanguage.EN,
+              onClick = { onLanguageChange(AppLanguage.EN) },
+              label = { Text("English") },
+              modifier = Modifier.weight(1f).testTag("settings_lang_en"),
             )
           }
 
@@ -227,22 +224,33 @@ fun SettingsBackupScreen(
         }
       }
 
-      // Default Currencies
+      // Currency Info Card (SAR Only + Legacy Archive Notice if historical non-SAR records exist)
       item {
-        SettingsCard(title = strings.defaultCurrenciesSection) {
-          Text(strings.defaultPersonalCurrency, style = MaterialTheme.typography.labelLarge)
-          CurrencySelectorRow(
-            selected = CurrencyCode.fromCode(state.settings.defaultPersonalCurrency) ?: CurrencyCode.SAR,
-            language = lang,
-            onSelect = onDefaultPersonalCurrencyChange,
+        SettingsCard(
+          title = strings.currencyPolicySection,
+          trailingAction = { SarPillBadge(lang) },
+        ) {
+          Text(
+            text = strings.currencyPolicyNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Spacer(Modifier.height(4.dp))
-          Text(strings.defaultWorkCurrency, style = MaterialTheme.typography.labelLarge)
-          CurrencySelectorRow(
-            selected = CurrencyCode.fromCode(state.settings.defaultWorkCurrency) ?: CurrencyCode.SAR,
-            language = lang,
-            onSelect = onDefaultWorkCurrencyChange,
-          )
+          if (state.legacyBdtStats.totalCount > 0) {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+              modifier = Modifier.fillMaxWidth().testTag("settings_legacy_archive_notice"),
+            ) {
+              Text(
+                text =
+                  "${strings.legacyBdtArchiveNotice} " +
+                    MoneyMath.localizeDigits(state.legacyBdtStats.totalCount.toString(), lang),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
         }
       }
 
@@ -464,6 +472,8 @@ fun BackupImportPreviewDialog(
           text =
             "Personal: ${preview.totalPersonalTransactions} (${preview.duplicatePersonalTransactions} dup) • " +
               "Work: ${preview.totalWorkEntries} (${preview.duplicateWorkEntries} dup) • " +
+              "Budgets: ${preview.totalMonthlyBudgets} (${preview.duplicateMonthlyBudgets} dup) • " +
+              "Savings: ${preview.totalSavingsRecords} (${preview.duplicateSavingsRecords} dup) • " +
               "Debts: ${preview.totalDebtRecords} (${preview.duplicateDebtRecords} dup) • " +
               "Categories: ${preview.totalCategories} (${preview.duplicateCategories} dup)",
           style = MaterialTheme.typography.bodySmall,

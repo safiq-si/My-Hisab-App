@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,20 +62,20 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.CategoryEntity
 import com.example.data.local.DebtRecordEntity
 import com.example.data.local.PersonalTransactionEntity
+import com.example.data.local.SavingsRecordEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.CurrencyCode
 import com.example.domain.model.DebtDirection
 import com.example.domain.model.HisabDate
 import com.example.domain.model.MoneyMath
-import com.example.domain.model.PersonalCurrencySummary
-import com.example.domain.model.PersonalReportPeriod
+import com.example.domain.model.SavingsDirection
 import com.example.domain.model.TransactionType
 import com.example.ui.components.CategoryIconBadge
-import com.example.ui.components.CurrencyPillBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HisabDatePickerDialog
 import com.example.ui.components.HisabIcons
 import com.example.ui.components.MonthYearSelectorBar
+import com.example.ui.components.SarPillBadge
 import com.example.ui.components.formatHisabDateDisplay
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalHisabColors
@@ -90,31 +90,40 @@ fun PersonalScreen(
   onSelectMonthYear: (Int, Int) -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onTypeFilterChange: (TransactionType?) -> Unit,
-  onCurrencyFilterChange: (CurrencyCode?) -> Unit,
   onCategoryFilterChange: (String?) -> Unit,
   onDateFilterChange: (HisabDate?) -> Unit,
   onClearFilters: () -> Unit,
-  onReportPeriodChange: (PersonalReportPeriod) -> Unit,
-  onAddTransaction: () -> Unit,
+  onAddTransaction: (TransactionType) -> Unit,
   onEditTransaction: (PersonalTransactionEntity) -> Unit,
   onDeleteTransaction: (String) -> Unit,
+  onEditMonthlyBudget: () -> Unit,
+  onAddSavings: () -> Unit,
+  onEditSavings: (SavingsRecordEntity) -> Unit,
+  onDeleteSavings: (String) -> Unit,
   onAddDebt: () -> Unit,
   onEditDebt: (DebtRecordEntity) -> Unit,
+  onRecordDebtPayment: (DebtRecordEntity) -> Unit,
   onToggleDebtSettled: (String) -> Unit,
   onDeleteDebt: (String) -> Unit,
-  onExportPersonalCsv: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalStrings.current
+  val colors = LocalHisabColors.current
   val lang = state.language
-  var activeSubTab by remember { mutableIntStateOf(0) } // 0 = Transactions, 1 = Debts, 2 = Reports
+  val numFont = numericFontFamily(lang)
+
+  // 0 = Overview (5 cards), 1 = Ledger (Expenses & Other Income), 2 = Savings, 3 = Debts
+  var activeSubTab by rememberSaveable { mutableIntStateOf(0) }
   var showDateFilterDialog by remember { mutableStateOf(false) }
   var pendingDeleteTxId by remember { mutableStateOf<String?>(null) }
+  var pendingDeleteSavingsId by remember { mutableStateOf<String?>(null) }
   var pendingDeleteDebtId by remember { mutableStateOf<String?>(null) }
+
+  val p = state.personalMonthSummary
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-      modifier = Modifier.fillMaxSize().widthIn(max = 720.dp),
+      modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).testTag("personal_lazy_list"),
       contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -131,7 +140,7 @@ fun PersonalScreen(
 
       item {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-          val tabs = listOf(strings.tabTransactions, strings.tabDebts, strings.tabReports)
+          val tabs = listOf(strings.tabOverview, strings.tabExpensesIncome, strings.tabSavings, strings.tabDebts)
           tabs.forEachIndexed { idx, label ->
             SegmentedButton(
               selected = activeSubTab == idx,
@@ -147,7 +156,317 @@ fun PersonalScreen(
 
       when (activeSubTab) {
         0 -> {
-          // Search bar
+          // 1. INCOME CARD (Total Personal Income = Work Benefits + Manual Income + Monthly Benefits breakdown)
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("personal_income_card"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column {
+                    Text(strings.totalPersonalIncome, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      MoneyMath.formatCurrency(p.totalIncomeMinor, CurrencyCode.SAR, lang),
+                      style = MaterialTheme.typography.headlineSmall,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = colors.income,
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = { onAddTransaction(TransactionType.INCOME) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("personal_add_manual_income_btn"),
+                  ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(strings.newOtherIncome, maxLines = 1)
+                  }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                OverviewLine(
+                  label = "${strings.workBenefitsLinked} (${MoneyMath.formatBpsAsPercent(state.settings.benefitsRateBps, lang)})",
+                  value = MoneyMath.formatCurrency(p.workBenefitsMinor, CurrencyCode.SAR, lang),
+                  color = colors.benefits,
+                  language = lang,
+                )
+                OverviewLine(
+                  label = strings.otherManualIncome,
+                  value = MoneyMath.formatCurrency(p.manualIncomeMinor, CurrencyCode.SAR, lang),
+                  color = colors.income,
+                  language = lang,
+                )
+
+                // Historical / Monthly Benefits Breakdown for the selected year
+                if (state.monthlyBenefitsForYear.isNotEmpty()) {
+                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  Text(
+                    text = "${strings.monthlyBenefitsHistory} (${MoneyMath.localizeDigits(state.selectedYear.toString(), lang)})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  state.monthlyBenefitsForYear.forEach { row ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      Text(
+                        text = if (lang == AppLanguage.BN) row.labelBn else row.labelEn,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (row.month == state.selectedMonth) FontWeight.Bold else FontWeight.Normal,
+                      )
+                      Text(
+                        text = MoneyMath.formatCurrency(row.benefitsMinor, CurrencyCode.SAR, lang),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = numFont,
+                        fontWeight = if (row.month == state.selectedMonth) FontWeight.Bold else FontWeight.Medium,
+                        color = colors.benefits,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          // 2. DEPOSIT / MONTHLY BUDGET CARD (Spending Limit, NOT Income)
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("personal_budget_card"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(strings.monthlyBudget, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      strings.budgetIsNotIncomeNote,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Button(
+                    onClick = onEditMonthlyBudget,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("personal_edit_budget_btn"),
+                  ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (p.budget.hasBudgetSet) strings.editBudget else strings.setBudget)
+                  }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Column {
+                    Text(strings.monthlyBudget, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                      if (p.budget.hasBudgetSet) MoneyMath.formatCurrency(p.budget.budgetMinor, CurrencyCode.SAR, lang) else "—",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(strings.totalSpent, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                      MoneyMath.formatCurrency(p.expenseMinor, CurrencyCode.SAR, lang),
+                      style = MaterialTheme.typography.titleSmall,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = colors.expense,
+                    )
+                  }
+                  Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                      if (p.budget.isOverBudget) strings.overBudget else strings.remainingBudget,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      if (p.budget.hasBudgetSet) MoneyMath.formatCurrency(p.budget.remainingMinor, CurrencyCode.SAR, lang) else "—",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = if (p.budget.isOverBudget) colors.expense else colors.income,
+                    )
+                  }
+                }
+
+                if (p.budget.hasBudgetSet) {
+                  LinearProgressIndicator(
+                    progress = { p.budget.utilizationFraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+                    color = if (p.budget.isOverBudget) colors.expense else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+
+          // 3. PERSONAL EXPENSES SUMMARY CARD
+          item {
+            Card(
+              onClick = { activeSubTab = 1 },
+              modifier = Modifier.fillMaxWidth().testTag("personal_expenses_overview_card"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column {
+                    Text(strings.expenses, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      MoneyMath.formatCurrency(p.expenseMinor, CurrencyCode.SAR, lang),
+                      style = MaterialTheme.typography.titleLarge,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = colors.expense,
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = { onAddTransaction(TransactionType.EXPENSE) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("personal_add_expense_btn"),
+                  ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(strings.newExpense)
+                  }
+                }
+                if (p.expenseBreakdowns.isNotEmpty()) {
+                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  p.expenseBreakdowns.take(4).forEach { cat ->
+                    OverviewLine(
+                      label = if (lang == AppLanguage.BN) cat.nameBn else cat.nameEn,
+                      value = MoneyMath.formatCurrency(cat.totalMinor, CurrencyCode.SAR, lang),
+                      color = Color(cat.colorHex),
+                      language = lang,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // 4. SAVINGS CARD (Separate from Expenses and Income)
+          item {
+            Card(
+              onClick = { activeSubTab = 2 },
+              modifier = Modifier.fillMaxWidth().testTag("personal_savings_overview_card"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(strings.savings, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      strings.savingsNoDoubleCountNote,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = onAddSavings,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("personal_overview_add_savings_btn"),
+                  ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(strings.add)
+                  }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OverviewLine(strings.totalSavingsBalance, MoneyMath.formatCurrency(p.savings.cumulativeBalanceMinor, CurrencyCode.SAR, lang), colors.savings, lang, bold = true)
+                OverviewLine(strings.savingsDeposit, MoneyMath.formatCurrency(p.savings.periodDepositsMinor, CurrencyCode.SAR, lang), colors.income, lang)
+                OverviewLine(strings.savingsWithdrawal, MoneyMath.formatCurrency(p.savings.periodWithdrawalsMinor, CurrencyCode.SAR, lang), colors.expense, lang)
+              }
+            }
+          }
+
+          // 5. DEBTS & RECEIVABLES CARD
+          item {
+            Card(
+              onClick = { activeSubTab = 3 },
+              modifier = Modifier.fillMaxWidth().testTag("personal_debts_overview_card"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                      strings.debtSeparateNote,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = onAddDebt,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(strings.add)
+                  }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OverviewLine(
+                  "${strings.owedToMe} (${strings.remainingAmount})",
+                  MoneyMath.formatCurrency(p.debts.receivableRemainingMinor, CurrencyCode.SAR, lang),
+                  colors.income,
+                  lang,
+                  bold = true,
+                )
+                OverviewLine(
+                  "${strings.owedByMe} (${strings.remainingAmount})",
+                  MoneyMath.formatCurrency(p.debts.payableRemainingMinor, CurrencyCode.SAR, lang),
+                  colors.expense,
+                  lang,
+                  bold = true,
+                )
+              }
+            }
+          }
+        }
+
+        1 -> {
+          // --- EXPENSES & MANUAL INCOME LEDGER ---
           item {
             OutlinedTextField(
               value = state.personalFilter.query,
@@ -167,7 +486,6 @@ fun PersonalScreen(
             )
           }
 
-          // Filter Chips (Type, Currency, Exact Date, Category)
           item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
               Row(
@@ -176,22 +494,13 @@ fun PersonalScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 FilterChip(
-                  selected = state.personalFilter.currencyFilter == CurrencyCode.SAR,
+                  selected = state.personalFilter.typeFilter == TransactionType.EXPENSE,
                   onClick = {
-                    onCurrencyFilterChange(
-                      if (state.personalFilter.currencyFilter == CurrencyCode.SAR) null else CurrencyCode.SAR
+                    onTypeFilterChange(
+                      if (state.personalFilter.typeFilter == TransactionType.EXPENSE) null else TransactionType.EXPENSE
                     )
                   },
-                  label = { Text(strings.sarShort) },
-                )
-                FilterChip(
-                  selected = state.personalFilter.currencyFilter == CurrencyCode.BDT,
-                  onClick = {
-                    onCurrencyFilterChange(
-                      if (state.personalFilter.currencyFilter == CurrencyCode.BDT) null else CurrencyCode.BDT
-                    )
-                  },
-                  label = { Text(strings.bdtShort) },
+                  label = { Text(strings.newExpense) },
                 )
                 FilterChip(
                   selected = state.personalFilter.typeFilter == TransactionType.INCOME,
@@ -200,25 +509,7 @@ fun PersonalScreen(
                       if (state.personalFilter.typeFilter == TransactionType.INCOME) null else TransactionType.INCOME
                     )
                   },
-                  label = { Text(strings.income) },
-                )
-                FilterChip(
-                  selected = state.personalFilter.typeFilter == TransactionType.EXPENSE,
-                  onClick = {
-                    onTypeFilterChange(
-                      if (state.personalFilter.typeFilter == TransactionType.EXPENSE) null else TransactionType.EXPENSE
-                    )
-                  },
-                  label = { Text(strings.expenses) },
-                )
-                FilterChip(
-                  selected = state.personalFilter.typeFilter == TransactionType.SAVINGS,
-                  onClick = {
-                    onTypeFilterChange(
-                      if (state.personalFilter.typeFilter == TransactionType.SAVINGS) null else TransactionType.SAVINGS
-                    )
-                  },
-                  label = { Text(strings.savings) },
+                  label = { Text(strings.newOtherIncome) },
                 )
                 FilterChip(
                   selected = state.personalFilter.exactDateFilter != null,
@@ -237,7 +528,6 @@ fun PersonalScreen(
                 if (
                   state.personalFilter.query.isNotEmpty() ||
                     state.personalFilter.typeFilter != null ||
-                    state.personalFilter.currencyFilter != null ||
                     state.personalFilter.categoryIdFilter != null ||
                     state.personalFilter.exactDateFilter != null
                 ) {
@@ -245,7 +535,6 @@ fun PersonalScreen(
                 }
               }
 
-              // Category filter row
               Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -277,7 +566,7 @@ fun PersonalScreen(
                 title = strings.noDataTitle,
                 subtitle = strings.emptyTransactionsHint,
                 actionLabel = strings.newTransaction,
-                onAction = onAddTransaction,
+                onAction = { onAddTransaction(TransactionType.EXPENSE) },
               )
             }
           } else {
@@ -293,12 +582,92 @@ fun PersonalScreen(
           }
         }
 
-        1 -> {
-          // Debts Summary (SAR and BDT strictly separate)
+        2 -> {
+          // --- DEDICATED SAVINGS MODULE ---
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column {
+                    Text(strings.totalSavingsBalance, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                      MoneyMath.formatCurrency(p.savings.cumulativeBalanceMinor, CurrencyCode.SAR, lang),
+                      style = MaterialTheme.typography.headlineSmall,
+                      fontFamily = numFont,
+                      fontWeight = FontWeight.Bold,
+                      color = colors.savings,
+                    )
+                  }
+                  Button(
+                    onClick = onAddSavings,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("add_savings_button"),
+                  ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(strings.add)
+                  }
+                }
+                Text(
+                  strings.savingsNoDoubleCountNote,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Column {
+                    Text(strings.savingsDeposit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(MoneyMath.formatCurrency(p.savings.periodDepositsMinor, CurrencyCode.SAR, lang), style = MaterialTheme.typography.bodyMedium, fontFamily = numFont, color = colors.income)
+                  }
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(strings.savingsWithdrawal, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(MoneyMath.formatCurrency(p.savings.periodWithdrawalsMinor, CurrencyCode.SAR, lang), style = MaterialTheme.typography.bodyMedium, fontFamily = numFont, color = colors.expense)
+                  }
+                  Column(horizontalAlignment = Alignment.End) {
+                    Text(strings.savingsNetMonth, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(MoneyMath.formatCurrency(p.savings.periodNetMinor, CurrencyCode.SAR, lang, showPositiveSign = true), style = MaterialTheme.typography.bodyMedium, fontFamily = numFont, fontWeight = FontWeight.Bold, color = colors.savings)
+                  }
+                }
+              }
+            }
+          }
+
+          if (state.allSavingsRecords.isEmpty()) {
+            item {
+              EmptyStateCard(
+                icon = HisabIcons.Savings,
+                title = strings.savings,
+                subtitle = strings.emptySavingsHint,
+                actionLabel = strings.newSavings,
+                onAction = onAddSavings,
+              )
+            }
+          } else {
+            items(state.allSavingsRecords, key = { it.id }) { rec ->
+              SavingsRecordCard(
+                record = rec,
+                language = lang,
+                onEdit = { onEditSavings(rec) },
+                onDelete = { pendingDeleteSavingsId = rec.id },
+              )
+            }
+          }
+        }
+
+        3 -> {
+          // --- DEBTS & RECEIVABLES MODULE ---
           item {
             DebtSummaryCard(
-              sarSummary = state.personalMonthSar,
-              bdtSummary = state.personalMonthBdt,
+              state = state,
               language = lang,
               onAddDebt = onAddDebt,
             )
@@ -308,7 +677,7 @@ fun PersonalScreen(
             item {
               EmptyStateCard(
                 icon = HisabIcons.Handshake,
-                title = strings.activeDebts,
+                title = strings.debtsAndReceivables,
                 subtitle = strings.emptyDebtsHint,
                 actionLabel = strings.newDebt,
                 onAction = onAddDebt,
@@ -319,51 +688,12 @@ fun PersonalScreen(
               DebtRecordCard(
                 debt = debt,
                 language = lang,
+                onRecordPayment = { onRecordDebtPayment(debt) },
                 onToggleSettled = { onToggleDebtSettled(debt.id) },
                 onEdit = { onEditDebt(debt) },
                 onDelete = { pendingDeleteDebtId = debt.id },
               )
             }
-          }
-        }
-
-        2 -> {
-          // Monthly / Yearly Reports by Currency & Category
-          item {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              FilterChip(
-                selected = state.personalFilter.reportPeriod == PersonalReportPeriod.MONTHLY,
-                onClick = { onReportPeriodChange(PersonalReportPeriod.MONTHLY) },
-                label = { Text(strings.monthlyReport) },
-                modifier = Modifier.testTag("personal_report_monthly_chip"),
-              )
-              FilterChip(
-                selected = state.personalFilter.reportPeriod == PersonalReportPeriod.YEARLY,
-                onClick = { onReportPeriodChange(PersonalReportPeriod.YEARLY) },
-                label = { Text(strings.yearlyReport) },
-                modifier = Modifier.testTag("personal_report_yearly_chip"),
-              )
-              Spacer(Modifier.weight(1f))
-              OutlinedButton(
-                onClick = onExportPersonalCsv,
-                modifier = Modifier.testTag("personal_export_csv_btn"),
-              ) {
-                Icon(HisabIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("CSV")
-              }
-            }
-          }
-
-          item {
-            PersonalCurrencyReportCard(summary = state.personalReportSar, language = lang)
-          }
-          item {
-            PersonalCurrencyReportCard(summary = state.personalReportBdt, language = lang)
           }
         }
       }
@@ -383,46 +713,81 @@ fun PersonalScreen(
   }
 
   if (pendingDeleteTxId != null) {
-    AlertDialog(
-      onDismissRequest = { pendingDeleteTxId = null },
-      title = { Text(strings.deleteConfirmTitle) },
-      text = { Text(strings.deleteTransactionConfirm) },
-      confirmButton = {
-        Button(
-          onClick = {
-            onDeleteTransaction(pendingDeleteTxId!!)
-            pendingDeleteTxId = null
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-        ) {
-          Text(strings.delete)
-        }
+    ConfirmDeleteDialog(
+      onDismiss = { pendingDeleteTxId = null },
+      onConfirm = {
+        onDeleteTransaction(pendingDeleteTxId!!)
+        pendingDeleteTxId = null
       },
-      dismissButton = {
-        TextButton(onClick = { pendingDeleteTxId = null }) { Text(strings.cancel) }
+    )
+  }
+
+  if (pendingDeleteSavingsId != null) {
+    ConfirmDeleteDialog(
+      onDismiss = { pendingDeleteSavingsId = null },
+      onConfirm = {
+        onDeleteSavings(pendingDeleteSavingsId!!)
+        pendingDeleteSavingsId = null
       },
     )
   }
 
   if (pendingDeleteDebtId != null) {
-    AlertDialog(
-      onDismissRequest = { pendingDeleteDebtId = null },
-      title = { Text(strings.deleteConfirmTitle) },
-      text = { Text(strings.deleteTransactionConfirm) },
-      confirmButton = {
-        Button(
-          onClick = {
-            onDeleteDebt(pendingDeleteDebtId!!)
-            pendingDeleteDebtId = null
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-        ) {
-          Text(strings.delete)
-        }
+    ConfirmDeleteDialog(
+      onDismiss = { pendingDeleteDebtId = null },
+      onConfirm = {
+        onDeleteDebt(pendingDeleteDebtId!!)
+        pendingDeleteDebtId = null
       },
-      dismissButton = {
-        TextButton(onClick = { pendingDeleteDebtId = null }) { Text(strings.cancel) }
-      },
+    )
+  }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  val strings = LocalStrings.current
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(strings.deleteConfirmTitle) },
+    text = { Text(strings.deleteTransactionConfirm) },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+      ) {
+        Text(strings.delete)
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(strings.cancel) }
+    },
+  )
+}
+
+@Composable
+private fun OverviewLine(
+  label: String,
+  value: String,
+  color: Color,
+  language: AppLanguage,
+  bold: Boolean = false,
+) {
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.bodySmall,
+      fontFamily = numericFontFamily(language),
+      fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+      color = color,
     )
   }
 }
@@ -436,20 +801,9 @@ private fun PersonalTransactionRowCard(
   onDelete: () -> Unit,
 ) {
   val colors = LocalHisabColors.current
-  val currency = CurrencyCode.fromCode(tx.currency) ?: CurrencyCode.SAR
   val txType = TransactionType.fromKey(tx.type) ?: TransactionType.EXPENSE
-  val amountColor =
-    when (txType) {
-      TransactionType.INCOME -> colors.income
-      TransactionType.EXPENSE -> colors.expense
-      TransactionType.SAVINGS -> colors.savings
-    }
-  val prefix =
-    when (txType) {
-      TransactionType.INCOME -> "+"
-      TransactionType.EXPENSE -> "-"
-      TransactionType.SAVINGS -> ""
-    }
+  val amountColor = if (txType == TransactionType.INCOME) colors.income else colors.expense
+  val prefix = if (txType == TransactionType.INCOME) "+" else "-"
   val catLabel =
     if (language == AppLanguage.BN) category?.nameBn ?: "অন্যান্য"
     else category?.nameEn ?: "Other"
@@ -477,18 +831,13 @@ private fun PersonalTransactionRowCard(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "$catLabel • ${formatHisabDateDisplay(tx.dateIso, language)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+        Text(
+          text = "$catLabel • ${formatHisabDateDisplay(tx.dateIso, language)}",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
         if (tx.notes.isNotBlank()) {
           Text(
             text = tx.notes,
@@ -501,22 +850,78 @@ private fun PersonalTransactionRowCard(
       }
       Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          text = "$prefix${MoneyMath.formatCurrency(tx.amountMinor, currency, language)}",
+          text = "$prefix${MoneyMath.formatCurrency(tx.amountMinor, CurrencyCode.SAR, language)}",
           style = MaterialTheme.typography.titleSmall,
           fontFamily = numericFontFamily(language),
           fontWeight = FontWeight.Bold,
           color = amountColor,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          CurrencyPillBadge(currency = currency, language = language)
-          IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(
-              imageVector = HisabIcons.DeleteOutline,
-              contentDescription = LocalStrings.current.delete,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(18.dp),
-            )
-          }
+        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+          Icon(
+            imageVector = HisabIcons.DeleteOutline,
+            contentDescription = LocalStrings.current.delete,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SavingsRecordCard(
+  record: SavingsRecordEntity,
+  language: AppLanguage,
+  onEdit: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  val strings = LocalStrings.current
+  val colors = LocalHisabColors.current
+  val isDeposit = SavingsDirection.fromKey(record.direction) != SavingsDirection.WITHDRAWAL
+  val accent = if (isDeposit) colors.savings else colors.expense
+  val prefix = if (isDeposit) "+" else "-"
+
+  Card(
+    onClick = onEdit,
+    modifier = Modifier.fillMaxWidth().testTag("savings_card_${record.id}"),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      CategoryIconBadge(iconKey = "savings", colorHex = if (isDeposit) 0xFF0F766EL else 0xFFB91C1CL)
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(record.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+          text = "${if (isDeposit) strings.savingsDeposit else strings.savingsWithdrawal} • ${formatHisabDateDisplay(record.dateIso, language)}",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (record.notes.isNotBlank()) {
+          Text(
+            record.notes,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+      Column(horizontalAlignment = Alignment.End) {
+        Text(
+          text = "$prefix${MoneyMath.formatCurrency(record.amountMinor, CurrencyCode.SAR, language)}",
+          style = MaterialTheme.typography.titleSmall,
+          fontFamily = numericFontFamily(language),
+          fontWeight = FontWeight.Bold,
+          color = accent,
+        )
+        IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+          Icon(HisabIcons.DeleteOutline, contentDescription = strings.delete, modifier = Modifier.size(18.dp))
         }
       }
     }
@@ -525,14 +930,14 @@ private fun PersonalTransactionRowCard(
 
 @Composable
 private fun DebtSummaryCard(
-  sarSummary: PersonalCurrencySummary,
-  bdtSummary: PersonalCurrencySummary,
+  state: HisabUiState,
   language: AppLanguage,
   onAddDebt: () -> Unit,
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
   val numFont = numericFontFamily(language)
+  val d = state.personalMonthSummary.debts
 
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -546,7 +951,10 @@ private fun DebtSummaryCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(strings.activeDebts, style = MaterialTheme.typography.titleMedium)
+        Column(modifier = Modifier.weight(1f)) {
+          Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium)
+          Text(strings.debtSeparateNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Button(
           onClick = onAddDebt,
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -554,40 +962,34 @@ private fun DebtSummaryCard(
         ) {
           Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.size(4.dp))
-          Text(strings.newDebt)
+          Text(strings.add)
         }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          CurrencyPillBadge(CurrencyCode.SAR, language)
-          Text(
-            "${strings.owedToMe}: ${MoneyMath.formatCurrency(sarSummary.owedToMeMinor, CurrencyCode.SAR, language)}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = numFont,
-            color = colors.income,
-          )
-          Text(
-            "${strings.owedByMe}: ${MoneyMath.formatCurrency(sarSummary.owedByMeMinor, CurrencyCode.SAR, language)}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = numFont,
-            color = colors.expense,
-          )
+        Surface(
+          modifier = Modifier.weight(1f),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(strings.owedToMe, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.income, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(d.receivableTotalMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
+            Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(d.receivablePaidMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
+            Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(d.receivableRemainingMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = colors.income)
+          }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          CurrencyPillBadge(CurrencyCode.BDT, language)
-          Text(
-            "${strings.owedToMe}: ${MoneyMath.formatCurrency(bdtSummary.owedToMeMinor, CurrencyCode.BDT, language)}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = numFont,
-            color = colors.income,
-          )
-          Text(
-            "${strings.owedByMe}: ${MoneyMath.formatCurrency(bdtSummary.owedByMeMinor, CurrencyCode.BDT, language)}",
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = numFont,
-            color = colors.expense,
-          )
+        Surface(
+          modifier = Modifier.weight(1f),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(strings.owedByMe, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.expense, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(d.payableTotalMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
+            Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(d.payablePaidMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
+            Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(d.payableRemainingMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = colors.expense)
+          }
         }
       }
     }
@@ -598,18 +1000,22 @@ private fun DebtSummaryCard(
 private fun DebtRecordCard(
   debt: DebtRecordEntity,
   language: AppLanguage,
+  onRecordPayment: () -> Unit,
   onToggleSettled: () -> Unit,
   onEdit: () -> Unit,
   onDelete: () -> Unit,
 ) {
   val strings = LocalStrings.current
   val colors = LocalHisabColors.current
-  val cur = CurrencyCode.fromCode(debt.currency) ?: CurrencyCode.SAR
+  val numFont = numericFontFamily(language)
   val dir = DebtDirection.fromKey(debt.direction) ?: DebtDirection.OWED_TO_ME
   val accentColor = if (dir == DebtDirection.OWED_TO_ME) colors.income else colors.expense
+  val paid = debt.effectivePaidMinor
+  val remaining = debt.remainingMinor
+  val progress = if (debt.amountMinor <= 0L) 1f else (paid.toFloat() / debt.amountMinor.toFloat()).coerceIn(0f, 1f)
 
   Card(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().testTag("debt_card_${debt.id}"),
     shape = RoundedCornerShape(16.dp),
     colors =
       CardDefaults.cardColors(
@@ -619,50 +1025,34 @@ private fun DebtRecordCard(
       ),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(14.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      IconButton(onClick = onToggleSettled, modifier = Modifier.testTag("debt_toggle_${debt.id}")) {
-        Icon(
-          imageVector = if (debt.isSettled) Icons.Default.CheckCircle else HisabIcons.RadioButtonUnchecked,
-          contentDescription = strings.markSettled,
-          tint = if (debt.isSettled) colors.income else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = debt.personName,
-          style = MaterialTheme.typography.titleMedium,
-          textDecoration = if (debt.isSettled) TextDecoration.LineThrough else TextDecoration.None,
-        )
-        Text(
-          text =
-            (if (dir == DebtDirection.OWED_TO_ME) strings.owedToMe else strings.owedByMe) +
-              " • ${formatHisabDateDisplay(debt.dateIso, language)}" +
-              if (debt.isSettled) " (${strings.settled})" else "",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (debt.notes.isNotBlank()) {
-          Text(
-            text = debt.notes,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        IconButton(onClick = onToggleSettled, modifier = Modifier.testTag("debt_toggle_${debt.id}")) {
+          Icon(
+            imageVector = if (debt.isSettled) Icons.Default.CheckCircle else HisabIcons.RadioButtonUnchecked,
+            contentDescription = strings.markSettled,
+            tint = if (debt.isSettled) colors.income else MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-      }
-      Column(horizontalAlignment = Alignment.End) {
-        Text(
-          text = MoneyMath.formatCurrency(debt.amountMinor, cur, language),
-          style = MaterialTheme.typography.titleSmall,
-          fontFamily = numericFontFamily(language),
-          fontWeight = FontWeight.Bold,
-          color = accentColor,
-        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = debt.personName,
+            style = MaterialTheme.typography.titleMedium,
+            textDecoration = if (debt.isSettled) TextDecoration.LineThrough else TextDecoration.None,
+          )
+          Text(
+            text =
+              (if (dir == DebtDirection.OWED_TO_ME) strings.owedToMe else strings.owedByMe) +
+                " • ${formatHisabDateDisplay(debt.dateIso, language)}" +
+                if (debt.isSettled) " (${strings.settled})" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
         Row {
           IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Default.Edit, contentDescription = strings.edit, modifier = Modifier.size(18.dp))
@@ -672,98 +1062,29 @@ private fun DebtRecordCard(
           }
         }
       }
-    }
-  }
-}
 
-@Composable
-private fun PersonalCurrencyReportCard(
-  summary: PersonalCurrencySummary,
-  language: AppLanguage,
-) {
-  val strings = LocalStrings.current
-  val colors = LocalHisabColors.current
-  val numFont = numericFontFamily(language)
-
-  Card(
-    modifier = Modifier.fillMaxWidth().testTag("personal_report_card_${summary.currency.code.lowercase()}"),
-    shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-  ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        CurrencyPillBadge(summary.currency, language)
-        Text(
-          text = MoneyMath.formatCurrency(summary.netBalanceMinor, summary.currency, language, showPositiveSign = true),
-          style = MaterialTheme.typography.titleMedium,
-          fontFamily = numFont,
-          fontWeight = FontWeight.Bold,
-        )
-      }
-
+      // Total / Paid / Remaining breakdown
       Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Column {
-          Text(strings.income, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(
-            MoneyMath.formatCurrency(summary.incomeMinor, summary.currency, language),
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = numFont,
-            color = colors.income,
-          )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(strings.expenses, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(
-            MoneyMath.formatCurrency(summary.expenseMinor, summary.currency, language),
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = numFont,
-            color = colors.expense,
-          )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-          Text(strings.savings, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(
-            MoneyMath.formatCurrency(summary.savingsMinor, summary.currency, language),
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = numFont,
-            color = colors.savings,
-          )
-        }
+        Text("${strings.totalAmount}: ${MoneyMath.formatCurrency(debt.amountMinor, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont)
+        Text("${strings.paidAmount}: ${MoneyMath.formatCurrency(paid, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, color = colors.income)
+        Text("${strings.remainingAmount}: ${MoneyMath.formatCurrency(remaining, CurrencyCode.SAR, language)}", style = MaterialTheme.typography.bodySmall, fontFamily = numFont, fontWeight = FontWeight.Bold, color = accentColor)
       }
 
-      if (summary.categoryBreakdowns.isNotEmpty()) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(strings.categoryBreakdown, style = MaterialTheme.typography.labelLarge)
-        val maxVal = summary.categoryBreakdowns.maxOf { it.totalMinor }.coerceAtLeast(1L)
-        summary.categoryBreakdowns.forEach { cat ->
-          val progress = (cat.totalMinor.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = (if (language == AppLanguage.BN) cat.nameBn else cat.nameEn) + " (${MoneyMath.localizeDigits(cat.transactionCount.toString(), language)})",
-                style = MaterialTheme.typography.bodySmall,
-              )
-              Text(
-                text = MoneyMath.formatCurrency(cat.totalMinor, summary.currency, language),
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = numFont,
-                fontWeight = FontWeight.SemiBold,
-              )
-            }
-            LinearProgressIndicator(
-              progress = { progress },
-              modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-              color = Color(cat.colorHex),
-              trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            )
+      LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+        color = accentColor,
+        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+      )
+
+      if (!debt.isSettled && remaining > 0L) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+          OutlinedButton(
+            onClick = onRecordPayment,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.testTag("debt_pay_btn_${debt.id}"),
+          ) {
+            Text(strings.recordPayment, style = MaterialTheme.typography.labelMedium)
           }
         }
       }

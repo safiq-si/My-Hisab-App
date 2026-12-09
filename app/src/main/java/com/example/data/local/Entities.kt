@@ -20,8 +20,8 @@ data class PersonalTransactionEntity(
   val dateIso: String,
   val title: String,
   val amountMinor: Long,
-  val currency: String,
-  val type: String,
+  val currency: String = CurrencyCode.SAR.code,
+  val type: String, // INCOME or EXPENSE (legacy SAVINGS migrated to savings_records)
   val categoryId: String,
   val notes: String = "",
   val createdAt: Long,
@@ -38,11 +38,11 @@ data class PersonalTransactionEntity(
 data class WorkEntryEntity(
   @PrimaryKey val id: String,
   val dateIso: String,
-  val currency: String,
+  val currency: String = CurrencyCode.SAR.code,
   val amountMinor: Long,
   val customerCount: Int,
   val dayOfWeek: Int,
-  val workStatus: String,
+  val workStatus: String, // WORKING_DAY or OFF_DAY
   val notes: String = "",
   val createdAt: Long,
   val updatedAt: Long,
@@ -53,10 +53,42 @@ data class CategoryEntity(
   @PrimaryKey val id: String,
   val nameEn: String,
   val nameBn: String,
-  val type: String, // INCOME, EXPENSE, SAVINGS, BOTH
+  val type: String, // INCOME, EXPENSE, BOTH
   val iconKey: String,
   val colorHex: Long,
   val isDefault: Boolean = false,
+  val createdAt: Long,
+  val updatedAt: Long,
+)
+
+@Entity(
+  tableName = "monthly_budgets",
+  indices = [Index(value = ["currency"])],
+)
+data class MonthlyBudgetEntity(
+  @PrimaryKey val yearMonth: String, // YYYY-MM (preserves each month independently)
+  val budgetMinor: Long,
+  val currency: String = CurrencyCode.SAR.code,
+  val notes: String = "",
+  val createdAt: Long,
+  val updatedAt: Long,
+)
+
+@Entity(
+  tableName = "savings_records",
+  indices = [
+    Index(value = ["dateIso"]),
+    Index(value = ["currency"]),
+  ],
+)
+data class SavingsRecordEntity(
+  @PrimaryKey val id: String,
+  val dateIso: String,
+  val title: String,
+  val direction: String, // DEPOSIT or WITHDRAWAL
+  val amountMinor: Long,
+  val currency: String = CurrencyCode.SAR.code,
+  val notes: String = "",
   val createdAt: Long,
   val updatedAt: Long,
 )
@@ -73,7 +105,8 @@ data class DebtRecordEntity(
   val personName: String,
   val direction: String, // OWED_TO_ME, OWED_BY_ME
   val amountMinor: Long,
-  val currency: String,
+  val paidAmountMinor: Long = 0L,
+  val currency: String = CurrencyCode.SAR.code,
   val dateIso: String,
   val dueDateIso: String? = null,
   val isSettled: Boolean = false,
@@ -81,12 +114,18 @@ data class DebtRecordEntity(
   val notes: String = "",
   val createdAt: Long,
   val updatedAt: Long,
-)
+) {
+  val effectivePaidMinor: Long
+    get() = if (isSettled) amountMinor else paidAmountMinor.coerceIn(0L, amountMinor)
+
+  val remainingMinor: Long
+    get() = (amountMinor - effectivePaidMinor).coerceAtLeast(0L)
+}
 
 @Entity(tableName = "app_settings")
 data class SettingsEntity(
   @PrimaryKey val id: Int = SINGLETON_ID,
-  val languageCode: String = AppLanguage.EN.code,
+  val languageCode: String = AppLanguage.BN.code, // Bengali default, English optional
   val themeMode: String = ThemeMode.SYSTEM.key,
   val weeklyOffDay: Int = 1, // ISO 1 = Monday
   val benefitsRateBps: Int = 1000, // 10.00%
@@ -170,20 +209,9 @@ object DefaultCategories {
         updatedAt = timestamp,
       ),
       CategoryEntity(
-        id = "cat_savings",
-        nameEn = "Savings",
-        nameBn = "সঞ্চয়",
-        type = "SAVINGS",
-        iconKey = "savings",
-        colorHex = 0xFF0F766E,
-        isDefault = true,
-        createdAt = timestamp,
-        updatedAt = timestamp,
-      ),
-      CategoryEntity(
         id = "cat_salary",
-        nameEn = "Salary",
-        nameBn = "বেতন",
+        nameEn = "Other Income",
+        nameBn = "অন্যান্য আয়",
         type = "INCOME",
         iconKey = "payments",
         colorHex = 0xFF15803D,

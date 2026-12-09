@@ -9,25 +9,32 @@ import com.example.data.export.CsvExporter
 import com.example.data.export.PdfReportGenerator
 import com.example.data.local.CategoryEntity
 import com.example.data.local.DebtRecordEntity
+import com.example.data.local.MonthlyBudgetEntity
 import com.example.data.local.PersonalTransactionEntity
+import com.example.data.local.SavingsRecordEntity
 import com.example.data.local.SettingsEntity
 import com.example.data.local.WorkEntryEntity
 import com.example.data.repository.HisabRepository
 import com.example.domain.model.AccountingCalculator
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.BackupImportResult
-import com.example.domain.model.CurrencyCode
+import com.example.domain.model.DailyWorkChartPoint
 import com.example.domain.model.DebtDirection
 import com.example.domain.model.DuplicateStrategy
 import com.example.domain.model.HisabDate
-import com.example.domain.model.PersonalCurrencySummary
+import com.example.domain.model.LegacyBdtArchiveStats
+import com.example.domain.model.MonthlyBenefitsRow
+import com.example.domain.model.MonthlyChartPoint
+import com.example.domain.model.PersonalPeriodReportRow
 import com.example.domain.model.PersonalReportPeriod
+import com.example.domain.model.PersonalSarSummary
 import com.example.domain.model.SaveWorkEntryResult
+import com.example.domain.model.SavingsDirection
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TransactionType
-import com.example.domain.model.WorkCurrencySummary
-import com.example.domain.model.WorkPeriodRow
+import com.example.domain.model.WorkPeriodReportRow
 import com.example.domain.model.WorkReportPeriod
+import com.example.domain.model.WorkSarSummary
 import com.example.domain.model.WorkStatus
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +52,7 @@ import kotlinx.coroutines.withContext
 
 data class PersonalFilterState(
   val query: String = "",
-  val typeFilter: TransactionType? = null,
-  val currencyFilter: CurrencyCode? = null,
+  val typeFilter: TransactionType? = null, // null = All, EXPENSE, or INCOME
   val categoryIdFilter: String? = null,
   val exactDateFilter: HisabDate? = null,
   val reportPeriod: PersonalReportPeriod = PersonalReportPeriod.MONTHLY,
@@ -57,25 +63,29 @@ data class HisabUiState(
   val selectedMonth: Int = HisabDate.today().month,
   val settings: SettingsEntity = SettingsEntity(),
   val categories: List<CategoryEntity> = emptyList(),
+  // SAR-only active lists (any legacy BDT rows stay safely preserved in DB & backups)
   val allPersonalTransactions: List<PersonalTransactionEntity> = emptyList(),
   val monthPersonalTransactions: List<PersonalTransactionEntity> = emptyList(),
   val filteredPersonalTransactions: List<PersonalTransactionEntity> = emptyList(),
+  val allMonthlyBudgets: List<MonthlyBudgetEntity> = emptyList(),
+  val allSavingsRecords: List<SavingsRecordEntity> = emptyList(),
+  val monthSavingsRecords: List<SavingsRecordEntity> = emptyList(),
   val debtRecords: List<DebtRecordEntity> = emptyList(),
   val allWorkEntries: List<WorkEntryEntity> = emptyList(),
   val monthWorkEntries: List<WorkEntryEntity> = emptyList(),
   val personalFilter: PersonalFilterState = PersonalFilterState(),
-  val workReportPeriod: WorkReportPeriod = WorkReportPeriod.DAILY,
-  // Dashboard & Monthly Summaries (SAR and BDT strictly separate)
-  val personalMonthSar: PersonalCurrencySummary = PersonalCurrencySummary(CurrencyCode.SAR),
-  val personalMonthBdt: PersonalCurrencySummary = PersonalCurrencySummary(CurrencyCode.BDT),
-  val personalReportSar: PersonalCurrencySummary = PersonalCurrencySummary(CurrencyCode.SAR),
-  val personalReportBdt: PersonalCurrencySummary = PersonalCurrencySummary(CurrencyCode.BDT),
-  val workMonthSar: WorkCurrencySummary = WorkCurrencySummary(CurrencyCode.SAR),
-  val workMonthBdt: WorkCurrencySummary = WorkCurrencySummary(CurrencyCode.BDT),
-  val workMonthWorkingDays: Int = 0,
-  val workMonthOffDays: Int = 0,
-  val workMonthTotalCustomers: Int = 0,
-  val workReportRows: List<WorkPeriodRow> = emptyList(),
+  val workReportPeriod: WorkReportPeriod = WorkReportPeriod.MONTHLY,
+  // Unified SAR-only Summaries shared across Dashboard, Personal, Work, Reports, and Charts
+  val personalMonthSummary: PersonalSarSummary = PersonalSarSummary(),
+  val personalYearSummary: PersonalSarSummary = PersonalSarSummary(),
+  val workMonthSummary: WorkSarSummary = WorkSarSummary(),
+  val workYearSummary: WorkSarSummary = WorkSarSummary(),
+  val monthlyBenefitsForYear: List<MonthlyBenefitsRow> = emptyList(),
+  val personalReportRows: List<PersonalPeriodReportRow> = emptyList(),
+  val workReportRows: List<WorkPeriodReportRow> = emptyList(),
+  val yearlyChartPoints: List<MonthlyChartPoint> = emptyList(),
+  val dailyWorkChartPoints: List<DailyWorkChartPoint> = emptyList(),
+  val legacyBdtStats: LegacyBdtArchiveStats = LegacyBdtArchiveStats(),
 ) {
   val language: AppLanguage
     get() = AppLanguage.fromCode(settings.languageCode)
@@ -85,15 +95,23 @@ data class HisabUiState(
 
   val categoriesById: Map<String, CategoryEntity>
     get() = categories.associateBy { it.id }
+
+  val selectedYearMonthKey: String
+    get() = HisabDate.yearMonthKey(selectedYear, selectedMonth)
 }
 
 private data class PeriodSelection(val year: Int, val month: Int)
 
-private data class CoreDbSnapshot(
+private data class PrimaryDbSnapshot(
   val settings: SettingsEntity,
   val categories: List<CategoryEntity>,
   val personal: List<PersonalTransactionEntity>,
   val work: List<WorkEntryEntity>,
+)
+
+private data class SecondaryDbSnapshot(
+  val budgets: List<MonthlyBudgetEntity>,
+  val savings: List<SavingsRecordEntity>,
   val debts: List<DebtRecordEntity>,
 )
 
@@ -102,7 +120,7 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
   private val today = HisabDate.today()
   private val _period = MutableStateFlow(PeriodSelection(today.year, today.month))
   private val _personalFilter = MutableStateFlow(PersonalFilterState())
-  private val _workReportPeriod = MutableStateFlow(WorkReportPeriod.DAILY)
+  private val _workReportPeriod = MutableStateFlow(WorkReportPeriod.MONTHLY)
 
   private val _pendingImportBundle = MutableStateFlow<BackupValidationBundle?>(null)
   val pendingImportBundle: StateFlow<BackupValidationBundle?> = _pendingImportBundle.asStateFlow()
@@ -116,34 +134,71 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
     }
   }
 
-  private val coreDbFlow =
+  private val primaryDbFlow =
     combine(
       repository.settings,
       repository.categories,
       repository.personalTransactions,
       repository.workEntries,
+    ) { settings, categories, personal, work ->
+      PrimaryDbSnapshot(settings, categories, personal, work)
+    }
+
+  private val secondaryDbFlow =
+    combine(
+      repository.monthlyBudgets,
+      repository.savingsRecords,
       repository.debtRecords,
-    ) { settings, categories, personal, work, debts ->
-      CoreDbSnapshot(settings, categories, personal, work, debts)
+    ) { budgets, savings, debts ->
+      SecondaryDbSnapshot(budgets, savings, debts)
     }
 
   val uiState: StateFlow<HisabUiState> =
     combine(
-      coreDbFlow,
+      primaryDbFlow,
+      secondaryDbFlow,
       _period,
       _personalFilter,
       _workReportPeriod,
-    ) { db, period, pFilter, wReportPeriod ->
-      val catMap = db.categories.associateBy { it.id }
-      val monthPersonal = AccountingCalculator.filterPersonalByMonth(db.personal, period.year, period.month)
-      val yearPersonal = AccountingCalculator.filterPersonalByYear(db.personal, period.year)
-      val monthWork = AccountingCalculator.filterWorkByMonth(db.work, period.year, period.month)
+    ) { primary, secondary, period, pFilter, wReportPeriod ->
+      val catMap = primary.categories.associateBy { it.id }
+      val rateBps = primary.settings.benefitsRateBps
+      val ymKey = HisabDate.yearMonthKey(period.year, period.month)
+      val yrPrefix = "%04d-".format(period.year)
+
+      // Legacy BDT preservation counter (never deleted, excluded from active SAR calculations)
+      val legacyBdt =
+        AccountingCalculator.computeLegacyBdtStats(
+          personal = primary.personal,
+          work = primary.work,
+          debts = secondary.debts,
+          savings = secondary.savings,
+        )
+
+      // Active SAR-only slices
+      val sarPersonalAll =
+        AccountingCalculator.filterSarPersonal(primary.personal).filter {
+          val t = TransactionType.fromKey(it.type)
+          t == TransactionType.INCOME || t == TransactionType.EXPENSE
+        }
+      val sarWorkAll = AccountingCalculator.filterSarWork(primary.work)
+      val sarBudgetsAll = AccountingCalculator.filterSarBudgets(secondary.budgets)
+      val sarSavingsAll = AccountingCalculator.filterSarSavings(secondary.savings)
+      val sarDebtsAll = AccountingCalculator.filterSarDebts(secondary.debts)
+
+      val monthPersonal = AccountingCalculator.filterPersonalByMonth(sarPersonalAll, period.year, period.month)
+      val yearPersonal = AccountingCalculator.filterPersonalByYear(sarPersonalAll, period.year)
+      val monthWork = AccountingCalculator.filterWorkByMonth(sarWorkAll, period.year, period.month)
+      val yearWork = AccountingCalculator.filterWorkByYear(sarWorkAll, period.year)
+      val monthBudgets = sarBudgetsAll.filter { it.yearMonth == ymKey }
+      val yearBudgets = sarBudgetsAll.filter { it.yearMonth.startsWith(yrPrefix) }
+      val monthSavings = AccountingCalculator.filterSavingsByMonth(sarSavingsAll, period.year, period.month)
+      val yearSavings = AccountingCalculator.filterSavingsByYear(sarSavingsAll, period.year)
 
       val queryLower = pFilter.query.trim().lowercase()
       val filteredPersonal =
         monthPersonal.filter { tx ->
           val matchesType = pFilter.typeFilter == null || TransactionType.fromKey(tx.type) == pFilter.typeFilter
-          val matchesCurrency = pFilter.currencyFilter == null || CurrencyCode.fromCode(tx.currency) == pFilter.currencyFilter
           val matchesCat = pFilter.categoryIdFilter == null || tx.categoryId == pFilter.categoryIdFilter
           val matchesDate = pFilter.exactDateFilter == null || tx.dateIso == pFilter.exactDateFilter.toIso()
           val cat = catMap[tx.categoryId]
@@ -153,52 +208,114 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
               tx.notes.lowercase().contains(queryLower) ||
               (cat?.nameEn?.lowercase()?.contains(queryLower) == true) ||
               (cat?.nameBn?.contains(pFilter.query.trim()) == true)
-          matchesType && matchesCurrency && matchesCat && matchesDate && matchesQuery
+          matchesType && matchesCat && matchesDate && matchesQuery
         }
 
-      val personalMonthSar = AccountingCalculator.computePersonalSummary(CurrencyCode.SAR, monthPersonal, db.debts, catMap)
-      val personalMonthBdt = AccountingCalculator.computePersonalSummary(CurrencyCode.BDT, monthPersonal, db.debts, catMap)
+      val workMonthSummary = AccountingCalculator.computeWorkSummary(monthWork, rateBps)
+      val workYearSummary = AccountingCalculator.computeWorkSummary(yearWork, rateBps)
 
-      val reportTxSource =
-        if (pFilter.reportPeriod == PersonalReportPeriod.MONTHLY) monthPersonal else yearPersonal
-      val personalReportSar = AccountingCalculator.computePersonalSummary(CurrencyCode.SAR, reportTxSource, db.debts, catMap)
-      val personalReportBdt = AccountingCalculator.computePersonalSummary(CurrencyCode.BDT, reportTxSource, db.debts, catMap)
+      val personalMonthSummary =
+        AccountingCalculator.computePersonalSummary(
+          periodKey = ymKey,
+          periodTransactions = monthPersonal,
+          periodWorkEntries = monthWork,
+          periodBudgets = monthBudgets,
+          periodSavings = monthSavings,
+          allSavings = sarSavingsAll,
+          allDebts = sarDebtsAll,
+          categoriesById = catMap,
+          benefitsRateBps = rateBps,
+        )
 
-      val workMonthSar = AccountingCalculator.computeWorkSummary(CurrencyCode.SAR, monthWork, db.settings.benefitsRateBps)
-      val workMonthBdt = AccountingCalculator.computeWorkSummary(CurrencyCode.BDT, monthWork, db.settings.benefitsRateBps)
-      val (workingDays, offDays) = AccountingCalculator.computeDistinctWorkDayCounts(monthWork)
-      val workRows =
-        AccountingCalculator.computeWorkReportRows(
-          period = wReportPeriod,
-          allEntries = db.work,
+      val personalYearSummary =
+        AccountingCalculator.computePersonalSummary(
+          periodKey = "${period.year}",
+          periodTransactions = yearPersonal,
+          periodWorkEntries = yearWork,
+          periodBudgets = yearBudgets,
+          periodSavings = yearSavings,
+          allSavings = sarSavingsAll,
+          allDebts = sarDebtsAll,
+          categoriesById = catMap,
+          benefitsRateBps = rateBps,
+        )
+
+      val monthlyBenefits =
+        AccountingCalculator.computeMonthlyBenefitsForYear(
+          allWorkEntries = sarWorkAll,
+          year = period.year,
+          benefitsRateBps = rateBps,
+        )
+
+      val personalReportRows =
+        AccountingCalculator.computePersonalReportRows(
+          period = pFilter.reportPeriod,
+          allPersonal = sarPersonalAll,
+          allWork = sarWorkAll,
+          allBudgets = sarBudgetsAll,
+          allSavings = sarSavingsAll,
+          allDebts = sarDebtsAll,
+          categoriesById = catMap,
           selectedYear = period.year,
           selectedMonth = period.month,
-          benefitsRateBps = db.settings.benefitsRateBps,
+          benefitsRateBps = rateBps,
+        )
+
+      val workReportRows =
+        AccountingCalculator.computeWorkReportRows(
+          period = wReportPeriod,
+          allEntries = sarWorkAll,
+          selectedYear = period.year,
+          selectedMonth = period.month,
+          benefitsRateBps = rateBps,
+        )
+
+      val yearlyCharts =
+        AccountingCalculator.computeYearlyMonthlyChartSeries(
+          year = period.year,
+          allPersonal = sarPersonalAll,
+          allWork = sarWorkAll,
+          allBudgets = sarBudgetsAll,
+          allSavings = sarSavingsAll,
+          allDebts = sarDebtsAll,
+          categoriesById = catMap,
+          benefitsRateBps = rateBps,
+        )
+
+      val dailyWorkCharts =
+        AccountingCalculator.computeDailyWorkChartSeries(
+          year = period.year,
+          month = period.month,
+          allWork = sarWorkAll,
+          benefitsRateBps = rateBps,
         )
 
       HisabUiState(
         selectedYear = period.year,
         selectedMonth = period.month,
-        settings = db.settings,
-        categories = db.categories,
-        allPersonalTransactions = db.personal,
+        settings = primary.settings,
+        categories = primary.categories.filter { !it.type.equals("SAVINGS", ignoreCase = true) },
+        allPersonalTransactions = sarPersonalAll,
         monthPersonalTransactions = monthPersonal,
         filteredPersonalTransactions = filteredPersonal,
-        debtRecords = db.debts,
-        allWorkEntries = db.work,
+        allMonthlyBudgets = sarBudgetsAll,
+        allSavingsRecords = sarSavingsAll,
+        monthSavingsRecords = monthSavings,
+        debtRecords = sarDebtsAll,
+        allWorkEntries = sarWorkAll,
         monthWorkEntries = monthWork,
         personalFilter = pFilter,
         workReportPeriod = wReportPeriod,
-        personalMonthSar = personalMonthSar,
-        personalMonthBdt = personalMonthBdt,
-        personalReportSar = personalReportSar,
-        personalReportBdt = personalReportBdt,
-        workMonthSar = workMonthSar,
-        workMonthBdt = workMonthBdt,
-        workMonthWorkingDays = workingDays,
-        workMonthOffDays = offDays,
-        workMonthTotalCustomers = monthWork.sumOf { it.customerCount },
-        workReportRows = workRows,
+        personalMonthSummary = personalMonthSummary,
+        personalYearSummary = personalYearSummary,
+        workMonthSummary = workMonthSummary,
+        workYearSummary = workYearSummary,
+        monthlyBenefitsForYear = monthlyBenefits,
+        personalReportRows = personalReportRows,
+        workReportRows = workReportRows,
+        yearlyChartPoints = yearlyCharts,
+        dailyWorkChartPoints = dailyWorkCharts,
+        legacyBdtStats = legacyBdt,
       )
     }.stateIn(
       scope = viewModelScope,
@@ -214,20 +331,12 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
 
   fun previousMonth() {
     val cur = _period.value
-    if (cur.month == 1) {
-      selectMonthYear(cur.year - 1, 12)
-    } else {
-      selectMonthYear(cur.year, cur.month - 1)
-    }
+    if (cur.month == 1) selectMonthYear(cur.year - 1, 12) else selectMonthYear(cur.year, cur.month - 1)
   }
 
   fun nextMonth() {
     val cur = _period.value
-    if (cur.month == 12) {
-      selectMonthYear(cur.year + 1, 1)
-    } else {
-      selectMonthYear(cur.year, cur.month + 1)
-    }
+    if (cur.month == 12) selectMonthYear(cur.year + 1, 1) else selectMonthYear(cur.year, cur.month + 1)
   }
 
   fun jumpToCurrentMonth() {
@@ -235,7 +344,7 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
     selectMonthYear(now.year, now.month)
   }
 
-  // --- Personal Filters ---
+  // --- Personal Filters & Reports Period ---
 
   fun updateSearchQuery(query: String) {
     _personalFilter.value = _personalFilter.value.copy(query = query)
@@ -243,10 +352,6 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
 
   fun setTypeFilter(type: TransactionType?) {
     _personalFilter.value = _personalFilter.value.copy(typeFilter = type)
-  }
-
-  fun setCurrencyFilter(currency: CurrencyCode?) {
-    _personalFilter.value = _personalFilter.value.copy(currencyFilter = currency)
   }
 
   fun setCategoryFilter(categoryId: String?) {
@@ -269,14 +374,13 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
     _workReportPeriod.value = period
   }
 
-  // --- Personal CRUD ---
+  // --- Personal Transactions CRUD (SAR Only: EXPENSE or Manual INCOME) ---
 
   fun savePersonalTransaction(
     id: String?,
     date: HisabDate,
     title: String,
     amountMinor: Long,
-    currency: CurrencyCode,
     type: TransactionType,
     categoryId: String,
     notes: String,
@@ -287,7 +391,6 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
         date = date,
         title = title,
         amountMinor = amountMinor,
-        currency = currency,
         type = type,
         categoryId = categoryId,
         notes = notes,
@@ -297,10 +400,49 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
   }
 
   fun deletePersonalTransaction(id: String) {
+    viewModelScope.launch { repository.deletePersonalTransaction(id) }
+  }
+
+  // --- Monthly Budget CRUD (Independent per YYYY-MM) ---
+
+  fun saveMonthlyBudget(year: Int, month: Int, budgetMinor: Long, notes: String = "") {
     viewModelScope.launch {
-      repository.deletePersonalTransaction(id)
+      repository.saveMonthlyBudget(year = year, month = month, budgetMinor = budgetMinor, notes = notes)
     }
   }
+
+  fun deleteMonthlyBudget(year: Int, month: Int) {
+    viewModelScope.launch { repository.deleteMonthlyBudget(year, month) }
+  }
+
+  // --- Dedicated Savings CRUD (SAR Only) ---
+
+  fun saveSavingsRecord(
+    id: String?,
+    date: HisabDate,
+    title: String,
+    direction: SavingsDirection,
+    amountMinor: Long,
+    notes: String,
+  ) {
+    viewModelScope.launch {
+      repository.saveSavingsRecord(
+        id = id,
+        date = date,
+        title = title,
+        direction = direction,
+        amountMinor = amountMinor,
+        notes = notes,
+      )
+      selectMonthYear(date.year, date.month)
+    }
+  }
+
+  fun deleteSavingsRecord(id: String) {
+    viewModelScope.launch { repository.deleteSavingsRecord(id) }
+  }
+
+  // --- Categories ---
 
   fun addCustomCategory(nameEn: String, nameBn: String, type: String, colorHex: Long) {
     viewModelScope.launch {
@@ -309,19 +451,17 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
   }
 
   fun deleteCustomCategory(id: String) {
-    viewModelScope.launch {
-      repository.deleteCustomCategory(id)
-    }
+    viewModelScope.launch { repository.deleteCustomCategory(id) }
   }
 
-  // --- Debt CRUD ---
+  // --- Debt CRUD (SAR Only, with partial payment support) ---
 
   fun saveDebt(
     id: String?,
     personName: String,
     direction: DebtDirection,
     amountMinor: Long,
-    currency: CurrencyCode,
+    paidAmountMinor: Long,
     date: HisabDate,
     dueDate: HisabDate?,
     isSettled: Boolean,
@@ -333,7 +473,7 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
         personName = personName,
         direction = direction,
         amountMinor = amountMinor,
-        currency = currency,
+        paidAmountMinor = paidAmountMinor,
         date = date,
         dueDate = dueDate,
         isSettled = isSettled,
@@ -342,24 +482,23 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
     }
   }
 
+  fun recordDebtPayment(id: String, paymentMinor: Long) {
+    viewModelScope.launch { repository.recordDebtPayment(id, paymentMinor) }
+  }
+
   fun toggleDebtSettled(id: String) {
-    viewModelScope.launch {
-      repository.toggleDebtSettled(id)
-    }
+    viewModelScope.launch { repository.toggleDebtSettled(id) }
   }
 
   fun deleteDebt(id: String) {
-    viewModelScope.launch {
-      repository.deleteDebtRecord(id)
-    }
+    viewModelScope.launch { repository.deleteDebtRecord(id) }
   }
 
-  // --- Work Entry CRUD ---
+  // --- Work Entry CRUD (SAR Only, Work Records Only) ---
 
   fun saveWorkEntry(
     id: String?,
     date: HisabDate,
-    currency: CurrencyCode,
     amountMinor: Long,
     customerCount: Int,
     workStatus: WorkStatus,
@@ -371,7 +510,6 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
         repository.saveWorkEntry(
           id = id,
           date = date,
-          currency = currency,
           amountMinor = amountMinor,
           customerCount = customerCount,
           workStatus = workStatus,
@@ -385,9 +523,7 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
   }
 
   fun deleteWorkEntry(id: String) {
-    viewModelScope.launch {
-      repository.deleteWorkEntry(id)
-    }
+    viewModelScope.launch { repository.deleteWorkEntry(id) }
   }
 
   // --- Settings ---
@@ -406,14 +542,6 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
 
   fun setBenefitsRateBps(bps: Int) {
     viewModelScope.launch { repository.setBenefitsRateBps(bps) }
-  }
-
-  fun setDefaultPersonalCurrency(currency: CurrencyCode) {
-    viewModelScope.launch { repository.setDefaultPersonalCurrency(currency) }
-  }
-
-  fun setDefaultWorkCurrency(currency: CurrencyCode) {
-    viewModelScope.launch { repository.setDefaultWorkCurrency(currency) }
   }
 
   // --- Backup, Restore, CSV & PDF ---
@@ -450,37 +578,47 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
 
   fun buildPersonalCsv(): String {
     val state = uiState.value
-    val isMonthly = state.personalFilter.reportPeriod == PersonalReportPeriod.MONTHLY
+    val isYearly = state.personalFilter.reportPeriod == PersonalReportPeriod.YEARLY
+    val yrPrefix = "%04d-".format(state.selectedYear)
     val txs =
-      if (isMonthly) {
-        state.monthPersonalTransactions
-      } else {
-        AccountingCalculator.filterPersonalByYear(state.allPersonalTransactions, state.selectedYear)
-      }
+      if (isYearly) AccountingCalculator.filterPersonalByYear(state.allPersonalTransactions, state.selectedYear)
+      else state.monthPersonalTransactions
+    val work =
+      if (isYearly) AccountingCalculator.filterWorkByYear(state.allWorkEntries, state.selectedYear)
+      else state.monthWorkEntries
+    val budgets =
+      if (isYearly) state.allMonthlyBudgets.filter { it.yearMonth.startsWith(yrPrefix) }
+      else state.allMonthlyBudgets.filter { it.yearMonth == state.selectedYearMonthKey }
+    val savings =
+      if (isYearly) AccountingCalculator.filterSavingsByYear(state.allSavingsRecords, state.selectedYear)
+      else state.monthSavingsRecords
     val periodLabel =
-      if (isMonthly) {
-        "${AccountingCalculator.monthNameEn(state.selectedMonth)} ${state.selectedYear}"
-      } else {
-        "Year ${state.selectedYear}"
-      }
-    return CsvExporter.exportPersonalCsv(periodLabel, txs, state.debtRecords, state.categoriesById)
+      if (isYearly) "Year ${state.selectedYear}"
+      else "${AccountingCalculator.monthNameEn(state.selectedMonth)} ${state.selectedYear}"
+    val periodKey = if (isYearly) "${state.selectedYear}" else state.selectedYearMonthKey
+    return CsvExporter.exportPersonalCsv(
+      periodLabel = periodLabel,
+      periodKey = periodKey,
+      transactions = txs,
+      workEntries = work,
+      budgets = budgets,
+      periodSavings = savings,
+      allSavings = state.allSavingsRecords,
+      debts = state.debtRecords,
+      categoriesById = state.categoriesById,
+      benefitsRateBps = state.settings.benefitsRateBps,
+    )
   }
 
   fun buildWorkCsv(): String {
     val state = uiState.value
     val isYearly = state.workReportPeriod == WorkReportPeriod.YEARLY || state.workReportPeriod == WorkReportPeriod.MONTHLY
     val entries =
-      if (isYearly) {
-        AccountingCalculator.filterWorkByYear(state.allWorkEntries, state.selectedYear)
-      } else {
-        state.monthWorkEntries
-      }
+      if (isYearly) AccountingCalculator.filterWorkByYear(state.allWorkEntries, state.selectedYear)
+      else state.monthWorkEntries
     val periodLabel =
-      if (isYearly) {
-        "Year ${state.selectedYear}"
-      } else {
-        "${AccountingCalculator.monthNameEn(state.selectedMonth)} ${state.selectedYear}"
-      }
+      if (isYearly) "Year ${state.selectedYear}"
+      else "${AccountingCalculator.monthNameEn(state.selectedMonth)} ${state.selectedYear}"
     return CsvExporter.exportWorkCsv(periodLabel, entries, state.settings.benefitsRateBps)
   }
 
@@ -493,6 +631,8 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
         month = state.selectedMonth,
         personalTransactions = state.allPersonalTransactions,
         workEntries = state.allWorkEntries,
+        monthlyBudgets = state.allMonthlyBudgets,
+        savingsRecords = state.allSavingsRecords,
         debts = state.debtRecords,
         categoriesById = state.categoriesById,
         benefitsRateBps = state.settings.benefitsRateBps,

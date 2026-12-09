@@ -15,10 +15,20 @@ enum class CurrencyCode(val code: String, val symbolEn: String, val symbolBn: St
 enum class TransactionType(val key: String) {
   INCOME("INCOME"),
   EXPENSE("EXPENSE"),
-  SAVINGS("SAVINGS");
+  SAVINGS("SAVINGS"); // Retained for legacy v1 backup/record safety; active savings use SavingsRecordEntity
 
   companion object {
     fun fromKey(value: String?): TransactionType? =
+      entries.firstOrNull { it.key.equals(value?.trim(), ignoreCase = true) }
+  }
+}
+
+enum class SavingsDirection(val key: String) {
+  DEPOSIT("DEPOSIT"),
+  WITHDRAWAL("WITHDRAWAL");
+
+  companion object {
+    fun fromKey(value: String?): SavingsDirection? =
       entries.firstOrNull { it.key.equals(value?.trim(), ignoreCase = true) }
   }
 }
@@ -44,12 +54,12 @@ enum class DebtDirection(val key: String) {
 }
 
 enum class AppLanguage(val code: String) {
-  EN("EN"),
-  BN("BN");
+  BN("BN"),
+  EN("EN");
 
   companion object {
     fun fromCode(value: String?): AppLanguage =
-      entries.firstOrNull { it.code.equals(value?.trim(), ignoreCase = true) } ?: EN
+      entries.firstOrNull { it.code.equals(value?.trim(), ignoreCase = true) } ?: BN
   }
 }
 
@@ -72,6 +82,7 @@ enum class WorkReportPeriod {
 }
 
 enum class PersonalReportPeriod {
+  DAILY,
   MONTHLY,
   YEARLY,
 }
@@ -135,7 +146,6 @@ data class HisabDate(val year: Int, val month: Int, val day: Int) : Comparable<H
 
   fun minusDays(days: Int): HisabDate = plusDays(-days)
 
-  /** 1-based week bucket within the month (days 1-7 = W1, 8-14 = W2, etc.) */
   fun weekOfMonth(): Int = ((day - 1) / 7) + 1
 
   override fun compareTo(other: HisabDate): Int {
@@ -145,6 +155,8 @@ data class HisabDate(val year: Int, val month: Int, val day: Int) : Comparable<H
   }
 
   companion object {
+    fun yearMonthKey(year: Int, month: Int): String = "%04d-%02d".format(year, month)
+
     fun isLeapYear(year: Int): Boolean =
       (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 
@@ -194,22 +206,14 @@ data class CategoryBreakdown(
   val transactionCount: Int,
 )
 
-data class PersonalCurrencySummary(
-  val currency: CurrencyCode,
-  val incomeMinor: Long = 0L,
-  val expenseMinor: Long = 0L,
-  val savingsMinor: Long = 0L,
-  val netBalanceMinor: Long = 0L,
-  val owedToMeMinor: Long = 0L,
-  val owedByMeMinor: Long = 0L,
-  val transactionCount: Int = 0,
-  val categoryBreakdowns: List<CategoryBreakdown> = emptyList(),
-)
-
-data class WorkCurrencySummary(
-  val currency: CurrencyCode,
-  val totalAmountMinor: Long = 0L,
-  val eligibleAmountMinor: Long = 0L,
+/**
+ * SAR-only Work Accounting summary (Work records ONLY — no work expenses, no work net balance).
+ * Benefits are calculated from total eligible daily work amounts only and never deducted from work amount.
+ */
+data class WorkSarSummary(
+  val totalWorkAmountMinor: Long = 0L,
+  val eligibleWorkAmountMinor: Long = 0L,
+  val benefitsRateBps: Int = 1000,
   val benefitsMinor: Long = 0L,
   val totalCustomers: Int = 0,
   val workingDays: Int = 0,
@@ -217,16 +221,142 @@ data class WorkCurrencySummary(
   val entryCount: Int = 0,
 )
 
-data class WorkPeriodRow(
+/**
+ * Monthly budget summary for Personal Accounting (SAR only).
+ * Budget is an allocated spending limit, NOT income.
+ */
+data class MonthlyBudgetSummary(
+  val yearMonth: String = "",
+  val hasBudgetSet: Boolean = false,
+  val budgetMinor: Long = 0L,
+  val spentMinor: Long = 0L,
+  val remainingMinor: Long = 0L,
+  val notes: String = "",
+) {
+  val utilizationFraction: Float
+    get() = if (budgetMinor <= 0L) 0f else (spentMinor.toFloat() / budgetMinor.toFloat()).coerceAtLeast(0f)
+
+  val isOverBudget: Boolean
+    get() = hasBudgetSet && spentMinor > budgetMinor
+}
+
+/**
+ * Dedicated Savings summary (SAR only).
+ * Savings transfers are tracked separately and never double-counted as expenses or new income.
+ */
+data class SavingsSummary(
+  val periodDepositsMinor: Long = 0L,
+  val periodWithdrawalsMinor: Long = 0L,
+  val periodNetMinor: Long = 0L,
+  val cumulativeDepositsMinor: Long = 0L,
+  val cumulativeWithdrawalsMinor: Long = 0L,
+  val cumulativeBalanceMinor: Long = 0L,
+  val periodRecordCount: Int = 0,
+)
+
+/**
+ * Debts & Receivables summary (SAR only).
+ * Shows total, paid, and remaining (unpaid) amounts separately for receivables and payables.
+ */
+data class DebtSummary(
+  val receivableTotalMinor: Long = 0L,
+  val receivablePaidMinor: Long = 0L,
+  val receivableRemainingMinor: Long = 0L,
+  val payableTotalMinor: Long = 0L,
+  val payablePaidMinor: Long = 0L,
+  val payableRemainingMinor: Long = 0L,
+  val activeCount: Int = 0,
+  val settledCount: Int = 0,
+)
+
+/**
+ * SAR-only Personal Accounting summary.
+ * Total Personal Income = Work Benefits (linked automatically, counted once) + Manual Other Income.
+ * Work daily amount is NEVER added here. Monthly budget is NEVER added to income.
+ */
+data class PersonalSarSummary(
+  val workBenefitsMinor: Long = 0L,
+  val manualIncomeMinor: Long = 0L,
+  val totalIncomeMinor: Long = 0L,
+  val expenseMinor: Long = 0L,
+  val budget: MonthlyBudgetSummary = MonthlyBudgetSummary(),
+  val savings: SavingsSummary = SavingsSummary(),
+  val debts: DebtSummary = DebtSummary(),
+  val transactionCount: Int = 0,
+  val expenseBreakdowns: List<CategoryBreakdown> = emptyList(),
+  val incomeBreakdowns: List<CategoryBreakdown> = emptyList(),
+)
+
+data class MonthlyBenefitsRow(
+  val yearMonth: String,
+  val month: Int,
+  val labelEn: String,
+  val labelBn: String,
+  val workAmountMinor: Long,
+  val benefitsMinor: Long,
+  val customers: Int,
+)
+
+data class PersonalPeriodReportRow(
   val key: String,
   val labelEn: String,
   val labelBn: String,
-  val sarSummary: WorkCurrencySummary,
-  val bdtSummary: WorkCurrencySummary,
-  val totalWorkingDays: Int,
-  val totalOffDays: Int,
-  val totalCustomers: Int,
+  val workBenefitsMinor: Long,
+  val manualIncomeMinor: Long,
+  val totalIncomeMinor: Long,
+  val expenseMinor: Long,
+  val budgetMinor: Long,
+  val remainingBudgetMinor: Long,
+  val hasBudgetSet: Boolean,
+  val savingsDepositMinor: Long,
+  val savingsWithdrawalMinor: Long,
+  val savingsNetMinor: Long,
 )
+
+data class WorkPeriodReportRow(
+  val key: String,
+  val labelEn: String,
+  val labelBn: String,
+  val summary: WorkSarSummary,
+)
+
+/**
+ * Chart data point structures derived directly from the same accounting summaries
+ * so Dashboard, Reports, and Charts always match 100%.
+ */
+data class MonthlyChartPoint(
+  val month: Int,
+  val shortLabelEn: String,
+  val shortLabelBn: String,
+  val totalIncomeMinor: Long,
+  val workBenefitsMinor: Long,
+  val manualIncomeMinor: Long,
+  val expenseMinor: Long,
+  val budgetMinor: Long,
+  val savingsNetMinor: Long,
+  val cumulativeSavingsMinor: Long,
+  val workAmountMinor: Long,
+  val customerCount: Int,
+)
+
+data class DailyWorkChartPoint(
+  val day: Int,
+  val dateIso: String,
+  val workAmountMinor: Long,
+  val customerCount: Int,
+  val benefitsMinor: Long,
+  val isOffDay: Boolean,
+)
+
+data class LegacyBdtArchiveStats(
+  val personalCount: Int = 0,
+  val workCount: Int = 0,
+  val debtCount: Int = 0,
+  val savingsCount: Int = 0,
+) {
+  val totalCount: Int
+    get() = personalCount + workCount + debtCount + savingsCount
+}
 
 data class BackupImportPreview(
   val schemaVersion: Int,
@@ -241,15 +371,30 @@ data class BackupImportPreview(
   val duplicatePersonalTransactions: Int = 0,
   val totalWorkEntries: Int = 0,
   val duplicateWorkEntries: Int = 0,
+  val totalMonthlyBudgets: Int = 0,
+  val duplicateMonthlyBudgets: Int = 0,
+  val totalSavingsRecords: Int = 0,
+  val duplicateSavingsRecords: Int = 0,
   val totalDebtRecords: Int = 0,
   val duplicateDebtRecords: Int = 0,
 ) {
   val totalRecords: Int
-    get() = totalCategories + totalPersonalTransactions + totalWorkEntries + totalDebtRecords
+    get() =
+      totalCategories +
+        totalPersonalTransactions +
+        totalWorkEntries +
+        totalMonthlyBudgets +
+        totalSavingsRecords +
+        totalDebtRecords
 
   val totalDuplicates: Int
     get() =
-      duplicateCategories + duplicatePersonalTransactions + duplicateWorkEntries + duplicateDebtRecords
+      duplicateCategories +
+        duplicatePersonalTransactions +
+        duplicateWorkEntries +
+        duplicateMonthlyBudgets +
+        duplicateSavingsRecords +
+        duplicateDebtRecords
 
   val totalNewRecords: Int
     get() = (totalRecords - totalDuplicates).coerceAtLeast(0)
@@ -264,6 +409,6 @@ data class BackupImportResult(
 
 sealed interface SaveWorkEntryResult {
   data object Success : SaveWorkEntryResult
-  data class DuplicateDateCurrency(val dateIso: String, val currency: CurrencyCode) : SaveWorkEntryResult
+  data class DuplicateDate(val dateIso: String) : SaveWorkEntryResult
   data class ValidationError(val messageKey: String) : SaveWorkEntryResult
 }

@@ -1,9 +1,10 @@
 package com.example
 
 import android.content.Context
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -11,24 +12,32 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.export.BackupManager
 import com.example.data.export.CsvExporter
 import com.example.data.export.PdfReportGenerator
 import com.example.data.local.AppDatabase
+import com.example.data.local.DebtRecordEntity
+import com.example.data.local.PersonalTransactionEntity
+import com.example.data.local.WorkEntryEntity
 import com.example.data.repository.HisabRepository
 import com.example.domain.model.AccountingCalculator
 import com.example.domain.model.AppLanguage
-import com.example.domain.model.CurrencyCode
 import com.example.domain.model.DebtDirection
 import com.example.domain.model.DuplicateStrategy
 import com.example.domain.model.HisabDate
 import com.example.domain.model.SaveWorkEntryResult
+import com.example.domain.model.SavingsDirection
 import com.example.domain.model.TransactionType
+import com.example.domain.model.WorkReportPeriod
 import com.example.domain.model.WorkStatus
 import com.example.ui.screens.MyHisabApp
 import com.example.ui.viewmodel.HisabViewModel
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,207 +79,380 @@ class HisabRoomAndBackupRobolectricTest {
   }
 
   @Test
-  fun `fresh database has default categories and zero demo transactions`() = runBlocking {
-    assertEquals(8, repository.getAllCategoriesOnce().size)
+  fun `fresh database has Bengali default language SAR defaults and zero demo records`() = runBlocking {
+    assertEquals(7, repository.getAllCategoriesOnce().size)
     assertTrue(repository.getAllPersonalOnce().isEmpty())
     assertTrue(repository.getAllWorkOnce().isEmpty())
+    assertTrue(repository.getAllBudgetsOnce().isEmpty())
+    assertTrue(repository.getAllSavingsOnce().isEmpty())
     assertTrue(repository.getAllDebtsOnce().isEmpty())
     val settings = repository.getSettingsOnce()
+    assertEquals(AppLanguage.BN.code, settings.languageCode) // Bengali default
     assertEquals(1, settings.weeklyOffDay) // Monday default
     assertEquals(1000, settings.benefitsRateBps) // 10% default
+    assertEquals("SAR", settings.defaultPersonalCurrency)
+    assertEquals("SAR", settings.defaultWorkCurrency)
   }
 
   @Test
-  fun `work ledger blocks duplicate same date and currency but allows second currency on same date`() = runBlocking {
-    val leapDate = HisabDate(2024, 2, 29)
-    val firstSar =
-      repository.saveWorkEntry(
-        date = leapDate,
-        currency = CurrencyCode.SAR,
-        amountMinor = 250_00L,
-        customerCount = 12,
-        workStatus = WorkStatus.WORKING_DAY,
-        notes = "Leap day SAR",
-      )
-    assertTrue(firstSar is SaveWorkEntryResult.Success)
+  fun `scenario 6 - changing month does not overwrite previous monthly budgets`() = runBlocking {
+    repository.saveMonthlyBudget(2026, 4, 100_000L, "April budget")
+    repository.saveMonthlyBudget(2026, 5, 150_000L, "May budget")
+    repository.saveMonthlyBudget(2026, 6, 120_000L, "June budget")
 
-    // Duplicate SAR on same date must be rejected
-    val dupSar =
-      repository.saveWorkEntry(
-        date = leapDate,
-        currency = CurrencyCode.SAR,
-        amountMinor = 100_00L,
-        customerCount = 5,
-        workStatus = WorkStatus.WORKING_DAY,
-        notes = "Accidental duplicate",
-      )
-    assertTrue(dupSar is SaveWorkEntryResult.DuplicateDateCurrency)
+    // Edit May budget — April and June must remain completely untouched
+    repository.saveMonthlyBudget(2026, 5, 180_000L, "Updated May budget")
 
-    // BDT on same date must succeed
-    val sameDateBdt =
-      repository.saveWorkEntry(
-        date = leapDate,
-        currency = CurrencyCode.BDT,
-        amountMinor = 800_000L,
-        customerCount = 4,
-        workStatus = WorkStatus.WORKING_DAY,
-        notes = "Same date BDT",
-      )
-    assertTrue(sameDateBdt is SaveWorkEntryResult.Success)
-    assertEquals(2, repository.getAllWorkOnce().size)
-
-    // Edit existing SAR entry works cleanly and off-day sets amount/customers to 0
-    val sarEntry = repository.findWorkEntryByDateAndCurrency(leapDate, CurrencyCode.SAR)!!
-    assertEquals(4, sarEntry.dayOfWeek) // Thursday
-    val edited =
-      repository.saveWorkEntry(
-        id = sarEntry.id,
-        date = leapDate,
-        currency = CurrencyCode.SAR,
-        amountMinor = 999_00L,
-        customerCount = 10,
-        workStatus = WorkStatus.OFF_DAY,
-        notes = "Converted to Off Day",
-      )
-    assertTrue(edited is SaveWorkEntryResult.Success)
-    val updatedSar = repository.findWorkEntryByDateAndCurrency(leapDate, CurrencyCode.SAR)!!
-    assertEquals(0L, updatedSar.amountMinor)
-    assertEquals(0, updatedSar.customerCount)
-    assertEquals("OFF_DAY", updatedSar.workStatus)
-
-    // Delete works
-    repository.deleteWorkEntry(updatedSar.id)
-    assertEquals(1, repository.getAllWorkOnce().size)
+    val allBudgets = repository.getAllBudgetsOnce().associateBy { it.yearMonth }
+    assertEquals(3, allBudgets.size)
+    assertEquals(100_000L, allBudgets["2026-04"]?.budgetMinor)
+    assertEquals(180_000L, allBudgets["2026-05"]?.budgetMinor)
+    assertEquals(120_000L, allBudgets["2026-06"]?.budgetMinor)
   }
 
   @Test
-  fun `personal transactions debts edit delete and separate currency totals work accurately`() = runBlocking {
-    val tx1 =
-      repository.savePersonalTransaction(
-        date = HisabDate(2026, 4, 10),
-        title = "Groceries",
-        amountMinor = 15_550L,
-        currency = CurrencyCode.SAR,
-        type = TransactionType.EXPENSE,
-        categoryId = "cat_food",
-        notes = "Weekly groceries",
-      )
-    val tx2 =
-      repository.savePersonalTransaction(
-        date = HisabDate(2026, 4, 12),
-        title = "Home Expense",
-        amountMinor = 500_000L,
-        currency = CurrencyCode.BDT,
-        type = TransactionType.EXPENSE,
-        categoryId = "cat_rent",
-        notes = "Dhaka rent",
-      )
+  fun `scenarios 7 and 8 - editing or deleting work entry and personal expense immediately recalculates benefits and remaining budget`() = runBlocking {
+    val date1 = HisabDate(2026, 7, 10)
+    val date2 = HisabDate(2026, 7, 11)
 
-    // Edit tx1
-    repository.savePersonalTransaction(
-      id = tx1.id,
-      date = HisabDate(2026, 4, 10),
-      title = "Groceries Updated",
-      amountMinor = 20_000L,
-      currency = CurrencyCode.SAR,
-      type = TransactionType.EXPENSE,
-      categoryId = "cat_food",
-      notes = "Edited",
-    )
+    // Add work entries: SAR 1,000 + SAR 600 = SAR 1,600 -> benefits SAR 160
+    val r1 = repository.saveWorkEntry(date = date1, amountMinor = 100_000L, customerCount = 10, workStatus = WorkStatus.WORKING_DAY, notes = "")
+    val r2 = repository.saveWorkEntry(date = date2, amountMinor = 60_000L, customerCount = 6, workStatus = WorkStatus.WORKING_DAY, notes = "")
+    assertTrue(r1 is SaveWorkEntryResult.Success)
+    assertTrue(r2 is SaveWorkEntryResult.Success)
 
-    val debt =
-      repository.saveDebtRecord(
-        personName = "Hasan",
-        direction = DebtDirection.OWED_TO_ME,
-        amountMinor = 40_000L,
-        currency = CurrencyCode.SAR,
-        date = HisabDate(2026, 4, 1),
+    // Duplicate date must be blocked
+    val dup = repository.saveWorkEntry(date = date1, amountMinor = 50_000L, customerCount = 5, workStatus = WorkStatus.WORKING_DAY, notes = "")
+    assertTrue(dup is SaveWorkEntryResult.DuplicateDate)
+
+    // Set July budget = SAR 1,000 and add two expenses: SAR 200 + SAR 100 = SAR 300 (remaining SAR 700)
+    repository.saveMonthlyBudget(2026, 7, 100_000L)
+    val exp1 = repository.savePersonalTransaction(date = date1, title = "Food", amountMinor = 20_000L, type = TransactionType.EXPENSE, categoryId = "cat_food", notes = "")
+    val exp2 = repository.savePersonalTransaction(date = date2, title = "Taxi", amountMinor = 10_000L, type = TransactionType.EXPENSE, categoryId = "cat_transport", notes = "")
+
+    suspend fun computeJulyPersonal() =
+      AccountingCalculator.computePersonalSummary(
+        periodKey = "2026-07",
+        periodTransactions = repository.getAllPersonalOnce(),
+        periodWorkEntries = repository.getAllWorkOnce(),
+        periodBudgets = repository.getAllBudgetsOnce(),
+        periodSavings = repository.getAllSavingsOnce(),
+        allSavings = repository.getAllSavingsOnce(),
+        allDebts = repository.getAllDebtsOnce(),
+        categoriesById = repository.getAllCategoriesOnce().associateBy { it.id },
+        benefitsRateBps = 1000,
       )
 
-    val cats = repository.getAllCategoriesOnce().associateBy { it.id }
-    val allTx = repository.getAllPersonalOnce()
-    val allDebts = repository.getAllDebtsOnce()
-    val sarSummary = AccountingCalculator.computePersonalSummary(CurrencyCode.SAR, allTx, allDebts, cats)
-    val bdtSummary = AccountingCalculator.computePersonalSummary(CurrencyCode.BDT, allTx, allDebts, cats)
+    val initial = computeJulyPersonal()
+    assertEquals(16_000L, initial.workBenefitsMinor)
+    assertEquals(16_000L, initial.totalIncomeMinor)
+    assertEquals(30_000L, initial.expenseMinor)
+    assertEquals(70_000L, initial.budget.remainingMinor)
 
-    assertEquals(20_000L, sarSummary.expenseMinor)
-    assertEquals(40_000L, sarSummary.owedToMeMinor)
-    assertEquals(500_000L, bdtSummary.expenseMinor)
-    assertEquals(0L, bdtSummary.owedToMeMinor)
+    // Scenario 7a: Edit Work entry 1 from SAR 1,000 -> SAR 2,400 (total work = 3,000 -> benefits = 300)
+    val w1Id = repository.findWorkEntryByDate(date1)!!.id
+    repository.saveWorkEntry(id = w1Id, date = date1, amountMinor = 240_000L, customerCount = 15, workStatus = WorkStatus.WORKING_DAY, notes = "Edited")
+    val afterWorkEdit = computeJulyPersonal()
+    assertEquals(30_000L, afterWorkEdit.workBenefitsMinor)
+    assertEquals(30_000L, afterWorkEdit.totalIncomeMinor)
 
-    // Settle debt removes it from active debt total
-    repository.toggleDebtSettled(debt.id)
-    val afterSettle = AccountingCalculator.computePersonalSummary(CurrencyCode.SAR, allTx, repository.getAllDebtsOnce(), cats)
-    assertEquals(0L, afterSettle.owedToMeMinor)
+    // Scenario 7b: Delete Work entry 2 (SAR 600) -> remaining work = 2,400 -> benefits = 240
+    val w2Id = repository.findWorkEntryByDate(date2)!!.id
+    repository.deleteWorkEntry(w2Id)
+    val afterWorkDelete = computeJulyPersonal()
+    assertEquals(24_000L, afterWorkDelete.workBenefitsMinor)
+    assertEquals(24_000L, afterWorkDelete.totalIncomeMinor)
 
-    // Delete tx2
-    repository.deletePersonalTransaction(tx2.id)
-    assertEquals(1, repository.getAllPersonalOnce().size)
+    // Scenario 8a: Edit Expense 1 from SAR 200 -> SAR 450 -> total spent = 550 -> remaining = 450
+    repository.savePersonalTransaction(id = exp1.id, date = date1, title = "Food Updated", amountMinor = 45_000L, type = TransactionType.EXPENSE, categoryId = "cat_food", notes = "Edited")
+    val afterExpEdit = computeJulyPersonal()
+    assertEquals(55_000L, afterExpEdit.expenseMinor)
+    assertEquals(45_000L, afterExpEdit.budget.remainingMinor)
+
+    // Scenario 8b: Delete Expense 2 (SAR 100) -> total spent = 450 -> remaining = 550
+    repository.deletePersonalTransaction(exp2.id)
+    val afterExpDelete = computeJulyPersonal()
+    assertEquals(45_000L, afterExpDelete.expenseMinor)
+    assertEquals(55_000L, afterExpDelete.budget.remainingMinor)
   }
 
   @Test
-  fun `backup export validate preview duplicate handling CSV and PDF generation work offline`() = runBlocking {
+  fun `scenario 9 - dashboard reports and charts share the exact same underlying records and totals`() = runBlocking {
+    val viewModel = HisabViewModel(repository)
+    viewModel.selectMonthYear(2026, 8)
+    viewModel.setWorkReportPeriod(WorkReportPeriod.MONTHLY)
+
+    // Seed August 2026 records
+    repository.saveWorkEntry(date = HisabDate(2026, 8, 5), amountMinor = 160_000L, customerCount = 12, workStatus = WorkStatus.WORKING_DAY, notes = "")
+    repository.savePersonalTransaction(date = HisabDate(2026, 8, 6), title = "Side Income", amountMinor = 40_000L, type = TransactionType.INCOME, categoryId = "cat_salary", notes = "")
+    repository.saveMonthlyBudget(2026, 8, 100_000L)
+    repository.savePersonalTransaction(date = HisabDate(2026, 8, 7), title = "Groceries", amountMinor = 30_000L, type = TransactionType.EXPENSE, categoryId = "cat_food", notes = "")
+    repository.saveSavingsRecord(date = HisabDate(2026, 8, 8), title = "Bank Deposit", direction = SavingsDirection.DEPOSIT, amountMinor = 25_000L, notes = "")
+    repository.saveDebtRecord(personName = "Hasan", direction = DebtDirection.OWED_TO_ME, amountMinor = 50_000L, paidAmountMinor = 15_000L, date = HisabDate(2026, 8, 9))
+
+    // Wait for StateFlow emission with all records reflected
+    val ui =
+      viewModel.uiState.first {
+        it.selectedYear == 2026 &&
+          it.selectedMonth == 8 &&
+          it.workMonthSummary.totalWorkAmountMinor == 160_000L &&
+          it.personalMonthSummary.expenseMinor == 30_000L &&
+          it.personalMonthSummary.budget.budgetMinor == 100_000L &&
+          it.personalMonthSummary.savings.cumulativeBalanceMinor == 25_000L &&
+          it.personalMonthSummary.debts.receivableRemainingMinor == 35_000L
+      }
+
+    // 1. Dashboard & Personal/Work Summary cards
+    assertEquals(160_000L, ui.workMonthSummary.totalWorkAmountMinor)
+    assertEquals(16_000L, ui.workMonthSummary.benefitsMinor)
+    assertEquals(16_000L, ui.personalMonthSummary.workBenefitsMinor)
+    assertEquals(40_000L, ui.personalMonthSummary.manualIncomeMinor)
+    assertEquals(56_000L, ui.personalMonthSummary.totalIncomeMinor) // 160 + 400 = 560 SAR
+    assertEquals(100_000L, ui.personalMonthSummary.budget.budgetMinor)
+    assertEquals(30_000L, ui.personalMonthSummary.budget.spentMinor)
+    assertEquals(70_000L, ui.personalMonthSummary.budget.remainingMinor)
+    assertEquals(25_000L, ui.personalMonthSummary.savings.cumulativeBalanceMinor)
+
+    // 2. Reports rows match Dashboard exactly
+    val augPersonalReport = ui.personalReportRows.first { it.key == "2026-08" }
+    assertEquals(ui.personalMonthSummary.totalIncomeMinor, augPersonalReport.totalIncomeMinor)
+    assertEquals(ui.personalMonthSummary.expenseMinor, augPersonalReport.expenseMinor)
+    assertEquals(ui.personalMonthSummary.budget.budgetMinor, augPersonalReport.budgetMinor)
+    assertEquals(ui.personalMonthSummary.budget.remainingMinor, augPersonalReport.remainingBudgetMinor)
+
+    val augWorkReport = ui.workReportRows.first { it.key == "2026-08" }
+    assertEquals(ui.workMonthSummary.totalWorkAmountMinor, augWorkReport.summary.totalWorkAmountMinor)
+    assertEquals(ui.workMonthSummary.benefitsMinor, augWorkReport.summary.benefitsMinor)
+    assertEquals(ui.workMonthSummary.totalCustomers, augWorkReport.summary.totalCustomers)
+
+    // 3. Charts (Monthly & Daily) match Dashboard & Reports identically
+    val augChart = ui.yearlyChartPoints.first { it.month == 8 }
+    assertEquals(ui.personalMonthSummary.totalIncomeMinor, augChart.totalIncomeMinor)
+    assertEquals(ui.personalMonthSummary.expenseMinor, augChart.expenseMinor)
+    assertEquals(ui.personalMonthSummary.budget.budgetMinor, augChart.budgetMinor)
+    assertEquals(ui.personalMonthSummary.savings.cumulativeBalanceMinor, augChart.cumulativeSavingsMinor)
+    assertEquals(ui.workMonthSummary.totalWorkAmountMinor, augChart.workAmountMinor)
+    assertEquals(ui.workMonthSummary.benefitsMinor, augChart.workBenefitsMinor)
+    assertEquals(ui.workMonthSummary.totalCustomers, augChart.customerCount)
+
+    val augDailyWorkPoint = ui.dailyWorkChartPoints.first { it.dateIso == "2026-08-05" }
+    assertEquals(160_000L, augDailyWorkPoint.workAmountMinor)
+    assertEquals(16_000L, augDailyWorkPoint.benefitsMinor)
+    assertEquals(12, augDailyWorkPoint.customerCount)
+  }
+
+  @Test
+  fun `room migration 1 to 2 preserves all existing records migrates savings and keeps historical BDT untouched`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "migration_test_hisab_${System.nanoTime()}.db"
+    context.deleteDatabase(dbName)
+
+    // Step 1: Create genuine v1 schema SQLite database and insert v1 rows including SAVINGS and BDT
+    val v1Helper =
+      FrameworkSQLiteOpenHelperFactory().create(
+        SupportSQLiteOpenHelper.Configuration.builder(context)
+          .name(dbName)
+          .callback(
+            object : SupportSQLiteOpenHelper.Callback(1) {
+              override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS `categories` (
+                    `id` TEXT NOT NULL, `nameEn` TEXT NOT NULL, `nameBn` TEXT NOT NULL,
+                    `type` TEXT NOT NULL, `iconKey` TEXT NOT NULL, `colorHex` INTEGER NOT NULL,
+                    `isDefault` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                  )
+                  """.trimIndent()
+                )
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS `personal_transactions` (
+                    `id` TEXT NOT NULL, `dateIso` TEXT NOT NULL, `title` TEXT NOT NULL,
+                    `amountMinor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `type` TEXT NOT NULL,
+                    `categoryId` TEXT NOT NULL, `notes` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                  )
+                  """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_transactions_dateIso` ON `personal_transactions` (`dateIso`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_transactions_currency` ON `personal_transactions` (`currency`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_personal_transactions_categoryId` ON `personal_transactions` (`categoryId`)")
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS `work_entries` (
+                    `id` TEXT NOT NULL, `dateIso` TEXT NOT NULL, `currency` TEXT NOT NULL,
+                    `amountMinor` INTEGER NOT NULL, `customerCount` INTEGER NOT NULL,
+                    `dayOfWeek` INTEGER NOT NULL, `workStatus` TEXT NOT NULL, `notes` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                  )
+                  """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_work_entries_dateIso_currency` ON `work_entries` (`dateIso`, `currency`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_entries_dateIso` ON `work_entries` (`dateIso`)")
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS `debt_records` (
+                    `id` TEXT NOT NULL, `personName` TEXT NOT NULL, `direction` TEXT NOT NULL,
+                    `amountMinor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `dateIso` TEXT NOT NULL,
+                    `dueDateIso` TEXT, `isSettled` INTEGER NOT NULL, `settledAt` INTEGER,
+                    `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                  )
+                  """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_records_currency` ON `debt_records` (`currency`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_records_isSettled` ON `debt_records` (`isSettled`)")
+                db.execSQL(
+                  """
+                  CREATE TABLE IF NOT EXISTS `app_settings` (
+                    `id` INTEGER NOT NULL, `languageCode` TEXT NOT NULL, `themeMode` TEXT NOT NULL,
+                    `weeklyOffDay` INTEGER NOT NULL, `benefitsRateBps` INTEGER NOT NULL,
+                    `defaultPersonalCurrency` TEXT NOT NULL, `defaultWorkCurrency` TEXT NOT NULL,
+                    `lastBackupAt` INTEGER, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`)
+                  )
+                  """.trimIndent()
+                )
+
+                // Insert legacy v1 data
+                db.execSQL("INSERT INTO `app_settings` VALUES (1, 'BN', 'SYSTEM', 1, 1000, 'BDT', 'SAR', NULL, 1)")
+                db.execSQL("INSERT INTO `personal_transactions` VALUES ('p_exp', '2026-03-01', 'Food', 10000, 'SAR', 'EXPENSE', 'cat_food', '', 1, 1)")
+                db.execSQL("INSERT INTO `personal_transactions` VALUES ('p_sav', '2026-03-02', 'Old Savings', 50000, 'SAR', 'SAVINGS', 'cat_savings', 'note', 2, 2)")
+                db.execSQL("INSERT INTO `personal_transactions` VALUES ('p_bdt', '2026-03-03', 'Old BDT', 250000, 'BDT', 'EXPENSE', 'cat_food', '', 3, 3)")
+                db.execSQL("INSERT INTO `work_entries` VALUES ('w_sar', '2026-03-01', 'SAR', 160000, 10, 7, 'WORKING_DAY', '', 1, 1)")
+                db.execSQL("INSERT INTO `work_entries` VALUES ('w_bdt', '2026-03-01', 'BDT', 500000, 3, 7, 'WORKING_DAY', '', 2, 2)")
+                db.execSQL("INSERT INTO `debt_records` VALUES ('d_open', 'Ali', 'OWED_TO_ME', 40000, 'SAR', '2026-03-01', NULL, 0, NULL, '', 1, 1)")
+                db.execSQL("INSERT INTO `debt_records` VALUES ('d_done', 'Omar', 'OWED_BY_ME', 20000, 'SAR', '2026-03-01', NULL, 1, 100, '', 2, 2)")
+              }
+
+              override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+          )
+          .build()
+      )
+    v1Helper.writableDatabase.close()
+    v1Helper.close()
+
+    // Step 2: Reopen with Room v2 + MIGRATION_1_2
+    val migratedDb =
+      Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+        .addMigrations(AppDatabase.MIGRATION_1_2)
+        .allowMainThreadQueries()
+        .build()
+
+    try {
+      runBlocking {
+        val repo = HisabRepository(migratedDb)
+        val personal = repo.getAllPersonalOnce()
+        val savings = repo.getAllSavingsOnce()
+        val work = repo.getAllWorkOnce()
+        val debts = repo.getAllDebtsOnce()
+        val settings = repo.getSettingsOnce()
+
+        // Legacy SAVINGS row moved cleanly into savings_records; EXPENSE + BDT rows preserved
+        assertEquals(1, savings.size)
+        assertEquals("p_sav", savings.first().id)
+        assertEquals("DEPOSIT", savings.first().direction)
+        assertEquals(50_000L, savings.first().amountMinor)
+
+        assertEquals(2, personal.size)
+        assertTrue(personal.any { it.id == "p_exp" && it.currency == "SAR" })
+        assertTrue(personal.any { it.id == "p_bdt" && it.currency == "BDT" }) // BDT never deleted
+
+        // Work SAR and BDT rows preserved
+        assertEquals(2, work.size)
+        assertTrue(work.any { it.id == "w_sar" && it.currency == "SAR" })
+        assertTrue(work.any { it.id == "w_bdt" && it.currency == "BDT" })
+
+        // Debts migrated with paidAmountMinor = amountMinor when settled
+        val dOpen = debts.first { it.id == "d_open" }
+        val dDone = debts.first { it.id == "d_done" }
+        assertEquals(0L, dOpen.paidAmountMinor)
+        assertEquals(40_000L, dOpen.remainingMinor)
+        assertEquals(20_000L, dDone.paidAmountMinor)
+        assertEquals(0L, dDone.remainingMinor)
+
+        // Settings defaults switched to SAR
+        assertEquals("SAR", settings.defaultPersonalCurrency)
+        assertEquals("SAR", settings.defaultWorkCurrency)
+      }
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
+  fun `v2 backup export import duplicate protection legacy BDT preservation CSV and PDF work offline`() = runBlocking {
     val tx =
       repository.savePersonalTransaction(
         date = HisabDate(2026, 5, 10),
         title = "রাতের খাবার",
-        amountMinor = 3_500L,
-        currency = CurrencyCode.SAR,
+        amountMinor = 30_000L,
         type = TransactionType.EXPENSE,
         categoryId = "cat_food",
         notes = "বাংলা নোট",
       )
+    repository.saveMonthlyBudget(2026, 5, 100_000L, "May Budget")
+    repository.saveSavingsRecord(
+      date = HisabDate(2026, 5, 11),
+      title = "Monthly Saving",
+      direction = SavingsDirection.DEPOSIT,
+      amountMinor = 20_000L,
+    )
     repository.saveWorkEntry(
       date = HisabDate(2026, 5, 10),
-      currency = CurrencyCode.SAR,
-      amountMinor = 40_000L,
+      amountMinor = 160_000L,
       customerCount = 8,
       workStatus = WorkStatus.WORKING_DAY,
       notes = "Busy Sunday",
     )
     repository.saveWorkEntry(
       date = HisabDate(2026, 5, 11),
-      currency = CurrencyCode.SAR,
       amountMinor = 0L,
       customerCount = 0,
       workStatus = WorkStatus.OFF_DAY,
       notes = "Weekly off",
     )
-    repository.saveWorkEntry(
-      date = HisabDate(2026, 5, 10),
-      currency = CurrencyCode.BDT,
-      amountMinor = 1_000_000L,
-      customerCount = 3,
-      workStatus = WorkStatus.WORKING_DAY,
-      notes = "BDT side work",
+    // Also insert a legacy BDT record directly via DAO to verify backup preserves it safely
+    db.personalTransactionDao().upsert(
+      PersonalTransactionEntity("legacy_bdt_1", "2026-01-01", "Legacy BDT", 120_000L, "BDT", "EXPENSE", "cat_food", "", 1L, 1L)
     )
-    repository.setBenefitsRateBps(1000)
+    db.workEntryDao().upsert(
+      WorkEntryEntity("legacy_bdt_work", "2026-01-01", "BDT", 300_000L, 4, 4, "WORKING_DAY", "", 1L, 1L)
+    )
+    db.debtRecordDao().upsert(
+      DebtRecordEntity("d_sar", "Tariq", "OWED_TO_ME", 50_000L, 10_000L, "SAR", "2026-05-05", null, false, null, "", 1L, 1L)
+    )
 
-    // 1. Export JSON
+    // 1. Export JSON v2
     val backupJson = BackupManager.exportToJson(repository)
-    assertTrue(backupJson.contains("\"schemaVersion\": 1"))
+    assertTrue(backupJson.contains("\"schemaVersion\": 2"))
     assertTrue(backupJson.contains("রাতের খাবার"))
+    assertTrue(backupJson.contains("legacy_bdt_1"))
+    assertTrue(backupJson.contains("monthlyBudgets"))
+    assertTrue(backupJson.contains("savingsRecords"))
 
-    // 2. Validate invalid JSON safely fails
-    val invalidBundle = BackupManager.validateAndPreview("{not valid json", repository)
+    // 2. Invalid JSON rejected cleanly
+    val invalidBundle = BackupManager.validateAndPreview("{broken", repository)
     assertFalse(invalidBundle.preview.isValid)
-    assertTrue(invalidBundle.preview.errors.isNotEmpty())
 
-    // 3. Modify existing transaction locally, then preview & restore with SKIP_DUPLICATES -> must NOT overwrite!
+    // 3. Duplicate protection: edit locally, then restore with SKIP_DUPLICATES -> must NOT overwrite!
     repository.savePersonalTransaction(
       id = tx.id,
       date = HisabDate(2026, 5, 10),
       title = "Locally Edited Title",
-      amountMinor = 9_900L,
-      currency = CurrencyCode.SAR,
+      amountMinor = 35_000L,
       type = TransactionType.EXPENSE,
       categoryId = "cat_food",
       notes = "Keep me",
     )
     val previewBundle = BackupManager.validateAndPreview(backupJson, repository)
     assertTrue(previewBundle.preview.isValid)
-    assertEquals(1, previewBundle.preview.duplicatePersonalTransactions)
-    assertEquals(3, previewBundle.preview.duplicateWorkEntries)
+    assertEquals(1, previewBundle.preview.duplicateMonthlyBudgets)
+    assertEquals(1, previewBundle.preview.duplicateSavingsRecords)
 
     val skipResult =
       BackupManager.applyImport(
@@ -280,49 +462,63 @@ class HisabRoomAndBackupRobolectricTest {
         importSettings = false,
       )
     assertEquals(0, skipResult.updatedCount)
-    assertTrue(skipResult.skippedCount >= 4)
-    val preservedTx = repository.getAllPersonalOnce().first { it.id == tx.id }
-    assertEquals("Locally Edited Title", preservedTx.title)
-    assertEquals(9_900L, preservedTx.amountMinor)
+    assertEquals("Locally Edited Title", repository.getAllPersonalOnce().first { it.id == tx.id }.title)
 
-    // 4. Restore into a fresh empty DB imports everything cleanly
+    // 4. Restore into a fresh empty DB imports everything including budgets, savings, debts, and legacy BDT
     val context = ApplicationProvider.getApplicationContext<Context>()
     val freshDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
     try {
       val freshRepo = HisabRepository(freshDb)
       val freshPreview = BackupManager.validateAndPreview(backupJson, freshRepo)
       assertEquals(0, freshPreview.preview.totalDuplicates)
-      val freshImport =
-        BackupManager.applyImport(
-          payload = freshPreview.payload!!,
-          repository = freshRepo,
-          strategy = DuplicateStrategy.SKIP_DUPLICATES,
-          importSettings = true,
-        )
-      assertEquals(1, freshRepo.getAllPersonalOnce().size)
+      BackupManager.applyImport(freshPreview.payload!!, freshRepo, DuplicateStrategy.SKIP_DUPLICATES, importSettings = true)
+      assertEquals(2, freshRepo.getAllPersonalOnce().size)
       assertEquals(3, freshRepo.getAllWorkOnce().size)
-      assertTrue(freshImport.settingsApplied)
+      assertEquals(1, freshRepo.getAllBudgetsOnce().size)
+      assertEquals(1, freshRepo.getAllSavingsOnce().size)
+      assertEquals(1, freshRepo.getAllDebtsOnce().size)
     } finally {
       freshDb.close()
     }
 
-    // 5. CSV Export verification
+    // 5. SAR-only CSV export check (no BDT leaked into SAR totals)
     val cats = repository.getAllCategoriesOnce().associateBy { it.id }
-    val personalCsv = CsvExporter.exportPersonalCsv("May 2026", repository.getAllPersonalOnce(), repository.getAllDebtsOnce(), cats)
+    val personalCsv =
+      CsvExporter.exportPersonalCsv(
+        periodLabel = "May 2026",
+        periodKey = "2026-05",
+        transactions = AccountingCalculator.filterSarPersonal(repository.getAllPersonalOnce()),
+        workEntries = AccountingCalculator.filterSarWork(repository.getAllWorkOnce()),
+        budgets = repository.getAllBudgetsOnce(),
+        periodSavings = repository.getAllSavingsOnce(),
+        allSavings = repository.getAllSavingsOnce(),
+        debts = repository.getAllDebtsOnce(),
+        categoriesById = cats,
+        benefitsRateBps = 1000,
+      )
     assertTrue(personalCsv.startsWith("\uFEFF"))
-    assertTrue(personalCsv.contains("SAR,0.00,99.00"))
-    val workCsv = CsvExporter.exportWorkCsv("May 2026", repository.getAllWorkOnce(), 1000)
-    assertTrue(workCsv.contains("SAR,400.00,400.00,40.00,8,1,1"))
-    assertTrue(workCsv.contains("BDT,10000.00,10000.00,1000.00,3,1,0"))
+    assertTrue(personalCsv.contains("160.00,0.00,160.00,1000.00,350.00,650.00,200.00,200.00"))
+    assertFalse(personalCsv.contains("BDT"))
 
-    // 6. PDF Monthly Report generation verification
+    val workCsv =
+      CsvExporter.exportWorkCsv(
+        periodLabel = "May 2026",
+        entries = AccountingCalculator.filterSarWork(repository.getAllWorkOnce()),
+        benefitsRateBps = 1000,
+      )
+    assertTrue(workCsv.contains("1600.00,10%,160.00,8,1,1"))
+    assertFalse(workCsv.contains("BDT"))
+
+    // 6. PDF Monthly Report generation (SAR only)
     val pdfBytes = ByteArrayOutputStream()
     PdfReportGenerator.generateMonthlyReportPdf(
       outputStream = pdfBytes,
       year = 2026,
       month = 5,
-      personalTransactions = repository.getAllPersonalOnce(),
-      workEntries = repository.getAllWorkOnce(),
+      personalTransactions = AccountingCalculator.filterSarPersonal(repository.getAllPersonalOnce()),
+      workEntries = AccountingCalculator.filterSarWork(repository.getAllWorkOnce()),
+      monthlyBudgets = repository.getAllBudgetsOnce(),
+      savingsRecords = repository.getAllSavingsOnce(),
       debts = repository.getAllDebtsOnce(),
       categoriesById = cats,
       benefitsRateBps = 1000,
@@ -333,27 +529,25 @@ class HisabRoomAndBackupRobolectricTest {
   }
 
   @Test
-  fun `compose UI navigation bilingual toggle and adding work entry work end to end`() {
+  fun `compose UI starts in Bengali supports 4-tab navigation work entry budget and reports end to end`() {
     val viewModel = HisabViewModel(repository)
     composeTestRule.setContent {
       MyHisabApp(viewModel = viewModel)
     }
     composeTestRule.waitForIdle()
 
-    // Dashboard renders with combined overview card
-    composeTestRule.onNodeWithTag("dashboard_combined_overview_card").assertIsDisplayed()
-
-    // Navigate to Settings and switch language to Bengali, then back to English
-    composeTestRule.onNodeWithTag("top_settings_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("settings_lang_bn").performClick()
+    // Bengali default language on launch
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
-        composeTestRule.onNodeWithText("সেটিংস ও ব্যাকআপ").assertIsDisplayed()
+        composeTestRule.onNodeWithText("মাই হিসাব").assertIsDisplayed()
         true
       }.getOrDefault(false)
     }
+    composeTestRule.onNodeWithTag("dashboard_overview_card").assertIsDisplayed()
 
+    // Switch language to English and verify, then back to Bengali
+    composeTestRule.onNodeWithTag("top_settings_button").performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_lang_en").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
@@ -361,39 +555,75 @@ class HisabRoomAndBackupRobolectricTest {
         true
       }.getOrDefault(false)
     }
+    composeTestRule.onNodeWithTag("settings_lang_bn").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      runCatching {
+        composeTestRule.onNodeWithText("সেটিংস ও ব্যাকআপ").assertIsDisplayed()
+        true
+      }.getOrDefault(false)
+    }
     composeTestRule.onNodeWithTag("settings_back_button").performClick()
     composeTestRule.waitForIdle()
 
-    // Navigate to Work section and open Add Work Entry dialog
+    // Navigate to Work tab and log SAR 1,600 work entry
     composeTestRule.onNodeWithTag("nav_work").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("main_fab_add").performClick()
     composeTestRule.waitForIdle()
 
-    // Enter amount and customers and save
-    composeTestRule.onNodeWithTag("work_amount_input").performTextInput("500")
-    composeTestRule.onNodeWithTag("work_customers_input").performTextInput("10")
+    // If today happens to be Monday (default off day), toggle Off Day switch off so inputs show
+    val isOffDayToday = HisabDate.today().dayOfWeekIso() == 1
+    if (isOffDayToday) {
+      composeTestRule.onNodeWithTag("work_off_day_switch").performClick()
+      composeTestRule.waitForIdle()
+    }
+
+    composeTestRule.onNodeWithTag("work_amount_input").performTextInput("1600")
+    composeTestRule.onNodeWithTag("work_customers_input").performTextInput("12")
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("work_save_button").performSemanticsAction(SemanticsActions.OnClick)
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       viewModel.uiState.value.allWorkEntries.size == 1
     }
     composeTestRule.waitForIdle()
-    val savedWork = viewModel.uiState.value.allWorkEntries.first()
-    assertEquals(50_000L, savedWork.amountMinor)
-    assertEquals(10, savedWork.customerCount)
 
-    // Scroll to spreadsheet table and verify it is displayed
-    composeTestRule.onNodeWithTag("work_lazy_list").performScrollToNode(
-      androidx.compose.ui.test.hasTestTag("work_spreadsheet_table")
-    )
+    assertEquals(160_000L, viewModel.uiState.value.workMonthSummary.totalWorkAmountMinor)
+    assertEquals(16_000L, viewModel.uiState.value.workMonthSummary.benefitsMinor)
+    // Benefits automatically flowed into Personal Income
+    assertEquals(16_000L, viewModel.uiState.value.personalMonthSummary.totalIncomeMinor)
+
+    composeTestRule.onNodeWithTag("work_lazy_list").performScrollToNode(hasTestTag("work_spreadsheet_table"))
     composeTestRule.onNodeWithTag("work_spreadsheet_table").assertIsDisplayed()
 
-    // Navigate to Personal section and verify sub-tabs work
+    // Navigate to Personal tab -> set Monthly Budget SAR 1,000
     composeTestRule.onNodeWithTag("nav_personal").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("personal_subtab_1").performClick()
+    composeTestRule.onNodeWithTag("personal_income_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_edit_budget_btn"))
+    composeTestRule.onNodeWithTag("personal_edit_budget_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("budget_amount_input").performTextInput("1000")
+    composeTestRule.onNodeWithTag("budget_save_button").performSemanticsAction(SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.personalMonthSummary.budget.budgetMinor == 100_000L
+    }
+
+    // Check Savings and Debts sub-tabs (scroll back up to sub-tab bar first)
+    composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_subtab_2"))
+    composeTestRule.onNodeWithTag("personal_subtab_2").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("add_savings_button").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("personal_subtab_3").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_debt_button").assertIsDisplayed()
+
+    // Navigate to Reports & Charts tab (4th tab) and verify Personal + Work report modules render
+    composeTestRule.onNodeWithTag("nav_reports").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("reports_module_tab_0").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("reports_module_tab_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("reports_work_year_summary").assertIsDisplayed()
   }
 }

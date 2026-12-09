@@ -120,6 +120,35 @@ object HisabIcons {
     }
   }
 
+  val ReportsFilled: ImageVector by lazy {
+    vector("ReportsFilled") {
+      path(fill = fill) {
+        moveTo(19f, 3f); horizontalLineTo(5f); curveTo(3.9f, 3f, 3f, 3.9f, 3f, 5f); verticalLineTo(19f)
+        curveTo(3f, 20.1f, 3.9f, 21f, 5f, 21f); horizontalLineTo(19f)
+        curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f); verticalLineTo(5f)
+        curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f); close()
+        moveTo(9f, 17f); horizontalLineTo(7f); verticalLineTo(10f); horizontalLineTo(9f); verticalLineTo(17f); close()
+        moveTo(13f, 17f); horizontalLineTo(11f); verticalLineTo(7f); horizontalLineTo(13f); verticalLineTo(17f); close()
+        moveTo(17f, 17f); horizontalLineTo(15f); verticalLineTo(13f); horizontalLineTo(17f); verticalLineTo(17f); close()
+      }
+    }
+  }
+
+  val ReportsOutlined: ImageVector by lazy {
+    vector("ReportsOutlined") {
+      path(fill = fill) {
+        moveTo(19f, 3f); horizontalLineTo(5f); curveTo(3.9f, 3f, 3f, 3.9f, 3f, 5f); verticalLineTo(19f)
+        curveTo(3f, 20.1f, 3.9f, 21f, 5f, 21f); horizontalLineTo(19f)
+        curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f); verticalLineTo(5f)
+        curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f); close()
+        moveTo(19f, 19f); horizontalLineTo(5f); verticalLineTo(5f); horizontalLineTo(19f); verticalLineTo(19f); close()
+        moveTo(7f, 10f); horizontalLineTo(9f); verticalLineTo(17f); horizontalLineTo(7f); close()
+        moveTo(11f, 7f); horizontalLineTo(13f); verticalLineTo(17f); horizontalLineTo(11f); close()
+        moveTo(15f, 13f); horizontalLineTo(17f); verticalLineTo(17f); horizontalLineTo(15f); close()
+      }
+    }
+  }
+
   val Calendar: ImageVector by lazy {
     vector("Calendar") {
       path(fill = fill) {

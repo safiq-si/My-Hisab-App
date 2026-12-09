@@ -12,15 +12,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     PersonalTransactionEntity::class,
     WorkEntryEntity::class,
     CategoryEntity::class,
+    MonthlyBudgetEntity::class,
+    SavingsRecordEntity::class,
     DebtRecordEntity::class,
     SettingsEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun personalTransactionDao(): PersonalTransactionDao
   abstract fun workEntryDao(): WorkEntryDao
+  abstract fun monthlyBudgetDao(): MonthlyBudgetDao
+  abstract fun savingsRecordDao(): SavingsRecordDao
   abstract fun categoryDao(): CategoryDao
   abstract fun debtRecordDao(): DebtRecordDao
   abstract fun settingsDao(): SettingsDao
@@ -29,10 +33,84 @@ abstract class AppDatabase : RoomDatabase() {
     const val DATABASE_NAME = "my_hisab_offline.db"
 
     /**
-     * Register explicit Room schema migrations here whenever version increments.
-     * Destructive fallback is intentionally never enabled so user financial data is preserved.
+     * Non-destructive migration from v1 to v2:
+     * - Creates monthly_budgets table (independent monthly spending limits in SAR)
+     * - Creates savings_records table (dedicated deposits & withdrawals)
+     * - Moves any v1 personal_transactions with type='SAVINGS' safely into savings_records
+     * - Adds paidAmountMinor to debt_records and sets paidAmountMinor = amountMinor for already-settled debts
+     * - Preserves ALL existing records (including any historical BDT rows without deleting them)
      */
-    val ALL_MIGRATIONS: Array<Migration> = emptyArray()
+    val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `monthly_budgets` (
+              `yearMonth` TEXT NOT NULL,
+              `budgetMinor` INTEGER NOT NULL,
+              `currency` TEXT NOT NULL,
+              `notes` TEXT NOT NULL,
+              `createdAt` INTEGER NOT NULL,
+              `updatedAt` INTEGER NOT NULL,
+              PRIMARY KEY(`yearMonth`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_monthly_budgets_currency` ON `monthly_budgets` (`currency`)"
+          )
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `savings_records` (
+              `id` TEXT NOT NULL,
+              `dateIso` TEXT NOT NULL,
+              `title` TEXT NOT NULL,
+              `direction` TEXT NOT NULL,
+              `amountMinor` INTEGER NOT NULL,
+              `currency` TEXT NOT NULL,
+              `notes` TEXT NOT NULL,
+              `createdAt` INTEGER NOT NULL,
+              `updatedAt` INTEGER NOT NULL,
+              PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_savings_records_dateIso` ON `savings_records` (`dateIso`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_savings_records_currency` ON `savings_records` (`currency`)"
+          )
+
+          // Move legacy SAVINGS rows from personal_transactions into savings_records cleanly
+          db.execSQL(
+            """
+            INSERT OR IGNORE INTO `savings_records`
+            (`id`, `dateIso`, `title`, `direction`, `amountMinor`, `currency`, `notes`, `createdAt`, `updatedAt`)
+            SELECT `id`, `dateIso`, `title`, 'DEPOSIT', `amountMinor`, `currency`, `notes`, `createdAt`, `updatedAt`
+            FROM `personal_transactions`
+            WHERE `type` = 'SAVINGS'
+            """.trimIndent()
+          )
+          db.execSQL("DELETE FROM `personal_transactions` WHERE `type` = 'SAVINGS'")
+
+          // Add paidAmountMinor column to debt_records for partial payment & remaining tracking
+          db.execSQL(
+            "ALTER TABLE `debt_records` ADD COLUMN `paidAmountMinor` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "UPDATE `debt_records` SET `paidAmountMinor` = `amountMinor` WHERE `isSettled` = 1"
+          )
+
+          // Ensure SAR is the active default currency in settings without altering existing user data
+          db.execSQL(
+            "UPDATE `app_settings` SET `defaultPersonalCurrency` = 'SAR', `defaultWorkCurrency` = 'SAR'"
+          )
+        }
+      }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
 
     @Volatile
     private var INSTANCE: AppDatabase? = null
@@ -58,7 +136,7 @@ abstract class AppDatabase : RoomDatabase() {
     }
 
     /**
-     * Seeds only required system defaults (default categories and singleton settings).
+     * Seeds only required system defaults (default categories and singleton settings with Bengali default).
      * Never inserts demo or sample financial transactions.
      */
     fun seedDefaultsSql(db: SupportSQLiteDatabase) {
@@ -67,9 +145,9 @@ abstract class AppDatabase : RoomDatabase() {
         """
         INSERT OR IGNORE INTO app_settings
         (id, languageCode, themeMode, weeklyOffDay, benefitsRateBps, defaultPersonalCurrency, defaultWorkCurrency, lastBackupAt, updatedAt)
-        VALUES (1, 'EN', 'SYSTEM', 1, 1000, 'SAR', 'SAR', NULL, ?)
+        VALUES (1, 'BN', 'SYSTEM', 1, 1000, 'SAR', 'SAR', NULL, ?)
         """.trimIndent(),
-        arrayOf(now),
+        arrayOf<Any>(now),
       )
       for (cat in DefaultCategories.create(now)) {
         db.execSQL(

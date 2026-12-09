@@ -253,26 +253,18 @@ fun MonthYearPickerDialog(
 }
 
 @Composable
-fun CurrencyPillBadge(
-  currency: CurrencyCode,
+fun SarPillBadge(
   language: AppLanguage,
   modifier: Modifier = Modifier,
 ) {
   val colors = LocalHisabColors.current
-  val bg = if (currency == CurrencyCode.SAR) colors.sarContainer else colors.bdtContainer
-  val fg = if (currency == CurrencyCode.SAR) colors.sarAccent else colors.bdtAccent
-  val label =
-    if (language == AppLanguage.BN) {
-      if (currency == CurrencyCode.SAR) "SAR • রিয়াল" else "BDT • টাকা"
-    } else {
-      currency.code
-    }
+  val label = if (language == AppLanguage.BN) "SAR • রিয়াল" else "SAR"
 
   Box(
     modifier =
       modifier
         .clip(RoundedCornerShape(999.dp))
-        .background(bg)
+        .background(colors.sarContainer)
         .padding(horizontal = 10.dp, vertical = 4.dp),
     contentAlignment = Alignment.Center,
   ) {
@@ -280,56 +272,9 @@ fun CurrencyPillBadge(
       text = label,
       style = MaterialTheme.typography.labelSmall,
       fontWeight = FontWeight.Bold,
-      color = fg,
+      color = colors.sarAccent,
       maxLines = 1,
     )
-  }
-}
-
-@Composable
-fun CurrencySelectorRow(
-  selected: CurrencyCode,
-  language: AppLanguage,
-  onSelect: (CurrencyCode) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val colors = LocalHisabColors.current
-  val strings = LocalStrings.current
-  Row(
-    modifier = modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    CurrencyCode.entries.forEach { code ->
-      val isSelected = code == selected
-      val accent = if (code == CurrencyCode.SAR) colors.sarAccent else colors.bdtAccent
-      val container = if (code == CurrencyCode.SAR) colors.sarContainer else colors.bdtContainer
-      val label = if (code == CurrencyCode.SAR) strings.sarFull else strings.bdtFull
-      Surface(
-        modifier =
-          Modifier.weight(1f)
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(
-              width = if (isSelected) 2.dp else 1.dp,
-              color = if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant,
-              shape = RoundedCornerShape(12.dp),
-            )
-            .clickable { onSelect(code) }
-            .testTag("currency_option_${code.code.lowercase()}"),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) container else MaterialTheme.colorScheme.surface,
-      ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-          Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-    }
   }
 }
 
