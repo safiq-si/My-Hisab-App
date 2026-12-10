@@ -106,7 +106,6 @@ fun WorkEntryDialog(
   val weekdayLabel =
     if (language == AppLanguage.BN) AccountingCalculator.dayNameBn(dayOfWeek)
     else AccountingCalculator.dayNameEn(dayOfWeek)
-  val isConfiguredWeeklyOff = dayOfWeek == weeklyOffDay
 
   // Live duplicate check for the same date (SAR-only work ledger)
   val hasDuplicateConflict =
@@ -198,14 +197,11 @@ fun WorkEntryDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(strings.markAsOffDay, style = MaterialTheme.typography.titleSmall)
-              Text(
-                text = if (isConfiguredWeeklyOff) strings.offDayAutoNote else strings.offDayBenefitsNote,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text(
+              strings.markAsOffDay,
+              style = MaterialTheme.typography.titleSmall,
+              modifier = Modifier.weight(1f),
+            )
             Switch(
               checked = isOffDay,
               onCheckedChange = { checked ->
@@ -280,13 +276,6 @@ fun WorkEntryDialog(
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
               )
             }
-            Text(
-              text =
-                "$rateLabel × ${MoneyMath.formatCurrency(previewMinor, CurrencyCode.SAR, language)} = " +
-                  "${MoneyMath.formatCurrency(previewBenefits, CurrencyCode.SAR, language)} • ${strings.benefitsNotDeductedNote}",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-            )
           }
         }
 

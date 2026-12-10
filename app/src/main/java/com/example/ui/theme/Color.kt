@@ -89,3 +89,23 @@ val WorkCardStartDark = Color(0xFF0F2B4D)
 val WorkCardEndDark = Color(0xFF174070)
 val WorkCardBorderLight = Color(0xFF2C72C2)
 val WorkCardBorderDark = Color(0xFF2A5F9E)
+
+// Personal Name Card — Exact Flat Colors
+val NameCardBackground = Color(0xFF123B35)
+val NameCardBorder = Color(0xFF2F8F7B)
+val NameCardWelcomeText = Color(0xFFB8D8CE)
+val NameCardUserNameText = Color(0xFFF4D36A)
+val NameCardProfileIcon = Color(0xFF65D6BE)
+
+// Premium Emerald Botanical Dashboard Card Tokens
+val BotanicalCardBorder = Color(0xFF2F8F7B)
+val BotanicalScrimStart = Color(0xFF07221D)
+val BotanicalScrimEnd = Color(0xFF0A2E28)
+val BotanicalGlassTileBg = Color(0xFF061E19)
+val BotanicalGoldHighlight = Color(0xFFF4D36A)
+val BotanicalGoldSoft = Color(0xFFFFE5A6)
+val BotanicalMintSoft = Color(0xFFA7F3D0)
+val BotanicalTealSoft = Color(0xFF99F6E4)
+val BotanicalRoseSoft = Color(0xFFFECACA)
+val BotanicalRoseAlert = Color(0xFFFCA5A5)
+

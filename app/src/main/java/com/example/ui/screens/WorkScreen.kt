@@ -364,16 +364,6 @@ private fun WorkMonthSummaryStrip(state: HisabUiState) {
         }
       }
 
-      // Clear Benefits Calculation Basis & Not-Deducted Notice
-      Text(
-        text =
-          "${strings.benefitsBasisFormat}: $rateLabel × " +
-            "${MoneyMath.formatCurrency(w.totalWorkAmountMinor, CurrencyCode.SAR, lang)} = " +
-            "${MoneyMath.formatCurrency(w.benefitsMinor, CurrencyCode.SAR, lang)}. ${strings.benefitsNotDeductedNote}",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
       Row(

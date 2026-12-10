@@ -601,6 +601,10 @@ class HisabViewModel(private val repository: HisabRepository) : ViewModel() {
     viewModelScope.launch { repository.setBenefitsRateBps(bps) }
   }
 
+  fun setUserName(name: String) {
+    viewModelScope.launch { repository.setUserName(name) }
+  }
+
   // --- Backup, Restore, CSV & PDF ---
 
   suspend fun buildBackupJson(): String =

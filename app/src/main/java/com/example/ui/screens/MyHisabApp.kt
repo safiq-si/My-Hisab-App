@@ -463,6 +463,7 @@ fun MyHisabApp(viewModel: HisabViewModel) {
                 SettingsBackupScreen(
                   state = state,
                   onBack = { showSettings = false },
+                  onUserNameChange = viewModel::setUserName,
                   onLanguageChange = viewModel::setLanguage,
                   onThemeModeChange = viewModel::setThemeMode,
                   onWeeklyOffDayChange = viewModel::setWeeklyOffDay,

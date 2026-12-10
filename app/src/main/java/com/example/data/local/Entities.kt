@@ -131,6 +131,7 @@ data class SettingsEntity(
   val benefitsRateBps: Int = 1000, // 10.00%
   val defaultPersonalCurrency: String = CurrencyCode.SAR.code,
   val defaultWorkCurrency: String = CurrencyCode.SAR.code,
+  val userName: String = "",
   val lastBackupAt: Long? = null,
   val updatedAt: Long = System.currentTimeMillis(),
 ) {

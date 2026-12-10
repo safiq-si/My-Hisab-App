@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -336,10 +337,10 @@ class HisabRoomAndBackupRobolectricTest {
     v1Helper.writableDatabase.close()
     v1Helper.close()
 
-    // Step 2: Reopen with Room v2 + MIGRATION_1_2
+    // Step 2: Reopen with Room v3 + ALL_MIGRATIONS (1 -> 2 -> 3)
     val migratedDb =
       Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-        .addMigrations(AppDatabase.MIGRATION_1_2)
+        .addMigrations(*AppDatabase.ALL_MIGRATIONS)
         .allowMainThreadQueries()
         .build()
 
@@ -375,9 +376,10 @@ class HisabRoomAndBackupRobolectricTest {
         assertEquals(20_000L, dDone.paidAmountMinor)
         assertEquals(0L, dDone.remainingMinor)
 
-        // Settings defaults switched to SAR
+        // Settings defaults switched to SAR & userName defaults cleanly to empty string
         assertEquals("SAR", settings.defaultPersonalCurrency)
         assertEquals("SAR", settings.defaultWorkCurrency)
+        assertEquals("", settings.userName)
       }
     } finally {
       migratedDb.close()
@@ -549,24 +551,35 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.onNodeWithText("১০০% অফলাইন • শুধুমাত্র SAR").assertDoesNotExist()
     composeTestRule.onNodeWithText("100% Offline • SAR Only").assertDoesNotExist()
 
-    // 2. Approved Dashboard order: Personal Card -> Work Card -> Separate Recent Transactions empty state
-    composeTestRule.onNodeWithTag("dashboard_personal_summary_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_work_summary_card"))
+    // 2. Name Card MUST be completely hidden when no user name is set
+    composeTestRule.onNodeWithTag("dashboard_name_card").assertDoesNotExist()
+
+    // 3. Updated Dashboard order: Work Card ABOVE Personal Card -> Separate Recent Transactions empty state
     composeTestRule.onNodeWithTag("dashboard_work_summary_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_personal_summary_card"))
+    composeTestRule.onNodeWithTag("dashboard_personal_summary_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_recent_empty_card"))
     composeTestRule.onNodeWithTag("dashboard_recent_section_header").assertIsDisplayed()
     composeTestRule.onNodeWithTag("dashboard_recent_empty_card").assertIsDisplayed()
     composeTestRule.onNodeWithText("এখনো কোনো রেকর্ড যোগ করা হয়নি।").assertIsDisplayed()
 
-    // 3. ZERO duplicate shortcut buttons / quick action tiles on Dashboard
+    // 4. ZERO duplicate shortcut buttons / quick action tiles on Dashboard
     composeTestRule.onNodeWithTag("dashboard_add_personal_btn").assertDoesNotExist()
     composeTestRule.onNodeWithTag("dashboard_add_work_btn").assertDoesNotExist()
     composeTestRule.onNodeWithTag("dashboard_open_reports_btn").assertDoesNotExist()
     composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
 
-    // 4. Switch language to English and verify subtitle & Settings, then switch back to Bengali
+    // 5. Enter user name in Settings -> verify Name Card displays "স্বাগতম, রাহাত" on Dashboard & persists in Room
     composeTestRule.onNodeWithTag("top_settings_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_user_name_input").performTextInput("রাহাত")
+    composeTestRule.onNodeWithTag("settings_user_name_save").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.settings.userName == "রাহাত"
+    }
+    assertEquals("রাহাত", runBlocking { repository.getSettingsOnce().userName })
+
+    // Switch language to English and verify subtitle & Name Card
     composeTestRule.onNodeWithTag("settings_lang_en").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
@@ -579,10 +592,18 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.onNodeWithText("My Hisab").assertIsDisplayed()
     composeTestRule.onNodeWithText("Personal Finance & Work Tracker").assertIsDisplayed()
     composeTestRule.onNodeWithText("100% Offline • SAR Only").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("dashboard_lazy_list").performScrollToNode(hasTestTag("dashboard_name_card"))
+    composeTestRule.onNodeWithTag("dashboard_name_card").assertIsDisplayed()
+    composeTestRule.onNodeWithText("স্বাগতম, রাহাত").assertIsDisplayed()
 
-    // Switch back to Bengali
+    // Clear name & switch back to Bengali -> verify Name Card is hidden again
     composeTestRule.onNodeWithTag("top_settings_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_user_name_input").performTextClearance()
+    composeTestRule.onNodeWithTag("settings_user_name_save").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      viewModel.uiState.value.settings.userName.isEmpty()
+    }
     composeTestRule.onNodeWithTag("settings_lang_bn").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       runCatching {
@@ -592,12 +613,18 @@ class HisabRoomAndBackupRobolectricTest {
     }
     composeTestRule.onNodeWithTag("settings_back_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dashboard_name_card").assertDoesNotExist()
 
-    // 5. Navigate to Work tab and log SAR 1,600 work entry
+    // 6. Navigate to Work tab, verify removed explanatory text, log SAR 1,600 work entry
     composeTestRule.onNodeWithTag("nav_work").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("কাজের পরিমাণ থেকে বাদ যাবে না।", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithTag("main_fab_add").performClick()
     composeTestRule.waitForIdle()
+    // Verify removed explanatory notes under Off Day toggle and Benefits box in Daily Work Entry
+    composeTestRule.onNodeWithText("সাপ্তাহিক ছুটির দিন অনুযায়ী স্বয়ংক্রিয়ভাবে নির্বাচিত হয়েছে।").assertDoesNotExist()
+    composeTestRule.onNodeWithText("ছুটির দিনে কাজের পরিমাণ ও বেনিফিট ০ হিসেবে গণনা হবে।").assertDoesNotExist()
+    composeTestRule.onNodeWithText("কাজের পরিমাণ থেকে বাদ যাবে না।", substring = true).assertDoesNotExist()
 
     val isOffDayToday = HisabDate.today().dayOfWeekIso() == 1
     if (isOffDayToday) {
@@ -614,6 +641,13 @@ class HisabRoomAndBackupRobolectricTest {
     }
     composeTestRule.waitForIdle()
 
+    // Reopen Daily Work Entry for same date -> verify duplicate-date warning is preserved!
+    composeTestRule.onNodeWithTag("main_fab_add").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("work_duplicate_warning").assertIsDisplayed()
+    composeTestRule.onNodeWithText("বাতিল").performClick()
+    composeTestRule.waitForIdle()
+
     assertEquals(160_000L, viewModel.uiState.value.workMonthSummary.totalWorkAmountMinor)
     assertEquals(16_000L, viewModel.uiState.value.workMonthSummary.benefitsMinor)
     // Benefits automatically flowed into Personal Income
@@ -622,13 +656,14 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.onNodeWithTag("work_lazy_list").performScrollToNode(hasTestTag("work_spreadsheet_table"))
     composeTestRule.onNodeWithTag("work_spreadsheet_table").assertIsDisplayed()
 
-    // 6. Navigate to Personal tab -> set Monthly Budget SAR 1,000
+    // 7. Navigate to Personal tab -> verify explanatory notes removed & set Monthly Budget SAR 1,000
     composeTestRule.onNodeWithTag("nav_personal").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("personal_income_card").assertIsDisplayed()
     // FAB must NOT appear on Personal Overview (avoids overlapping cards)
     composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
     composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_edit_budget_btn"))
+    composeTestRule.onNodeWithText("খরচের সীমা — আয় হিসেবে গণনা হয় না।").assertDoesNotExist()
     composeTestRule.onNodeWithTag("personal_edit_budget_btn").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("budget_amount_input").performTextInput("1000")
@@ -636,20 +671,25 @@ class HisabRoomAndBackupRobolectricTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       viewModel.uiState.value.personalMonthSummary.budget.budgetMinor == 100_000L
     }
+    composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_debts_overview_card"))
+    composeTestRule.onNodeWithText("সঞ্চয় আলাদাভাবে হিসাব হয় (দ্বিগুণ গণনা নয়)।").assertDoesNotExist()
+    composeTestRule.onNodeWithText("আলাদাভাবে হিসাব হয় — সাধারণ খরচ হিসেবে দ্বিগুণ গণনা নয়।").assertDoesNotExist()
 
-    // 7. Check Savings and Debts sub-tabs & confirm FAB never overlaps Debt screen
+    // 8. Check Savings and Debts sub-tabs & confirm FAB never overlaps Debt screen
     composeTestRule.onNodeWithTag("personal_lazy_list").performScrollToNode(hasTestTag("personal_subtab_2"))
     composeTestRule.onNodeWithTag("personal_subtab_2").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_savings_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("সঞ্চয় আলাদাভাবে হিসাব হয় (দ্বিগুণ গণনা নয়)।").assertDoesNotExist()
     composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("personal_subtab_3").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_debt_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("আলাদাভাবে হিসাব হয় — সাধারণ খরচ হিসেবে দ্বিগুণ গণনা নয়।").assertDoesNotExist()
     composeTestRule.onNodeWithTag("main_fab_add").assertDoesNotExist()
 
-    // 8. Navigate to Reports & Charts tab (4th tab) and verify Personal + Work report modules render
+    // 9. Navigate to Reports & Charts tab (4th tab) and verify Personal + Work report modules render
     composeTestRule.onNodeWithTag("nav_reports").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("reports_module_tab_0").assertIsDisplayed()

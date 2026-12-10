@@ -66,6 +66,7 @@ object BackupManager {
         put("benefitsRateBps", settings.benefitsRateBps)
         put("defaultPersonalCurrency", CurrencyCode.SAR.code)
         put("defaultWorkCurrency", CurrencyCode.SAR.code)
+        put("userName", settings.userName)
         if (settings.lastBackupAt != null) put("lastBackupAt", settings.lastBackupAt)
         put("updatedAt", settings.updatedAt)
       },
@@ -252,6 +253,7 @@ object BackupManager {
           benefitsRateBps = rateBps,
           defaultPersonalCurrency = CurrencyCode.SAR.code,
           defaultWorkCurrency = CurrencyCode.SAR.code,
+          userName = s.optString("userName", "").trim(),
           lastBackupAt = if (s.has("lastBackupAt") && !s.isNull("lastBackupAt")) s.optLong("lastBackupAt") else null,
           updatedAt = s.optLong("updatedAt", System.currentTimeMillis()),
         )

@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     DebtRecordEntity::class,
     SettingsEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -110,7 +110,21 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
-    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * Non-destructive migration from v2 to v3:
+     * - Adds local userName preference to app_settings for the Dashboard welcome card.
+     * - Preserves all existing records untouched.
+     */
+    val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `app_settings` ADD COLUMN `userName` TEXT NOT NULL DEFAULT ''"
+          )
+        }
+      }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
     @Volatile
     private var INSTANCE: AppDatabase? = null
@@ -144,8 +158,8 @@ abstract class AppDatabase : RoomDatabase() {
       db.execSQL(
         """
         INSERT OR IGNORE INTO app_settings
-        (id, languageCode, themeMode, weeklyOffDay, benefitsRateBps, defaultPersonalCurrency, defaultWorkCurrency, lastBackupAt, updatedAt)
-        VALUES (1, 'BN', 'SYSTEM', 1, 1000, 'SAR', 'SAR', NULL, ?)
+        (id, languageCode, themeMode, weeklyOffDay, benefitsRateBps, defaultPersonalCurrency, defaultWorkCurrency, userName, lastBackupAt, updatedAt)
+        VALUES (1, 'BN', 'SYSTEM', 1, 1000, 'SAR', 'SAR', '', NULL, ?)
         """.trimIndent(),
         arrayOf<Any>(now),
       )

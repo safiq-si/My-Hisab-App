@@ -346,6 +346,9 @@ class HisabRepository(private val database: AppDatabase) {
     }
   }
 
+  suspend fun setUserName(name: String) =
+    updateSettings { it.copy(userName = name.trim()) }
+
   suspend fun markLastBackupNow() =
     updateSettings { it.copy(lastBackupAt = System.currentTimeMillis()) }
 

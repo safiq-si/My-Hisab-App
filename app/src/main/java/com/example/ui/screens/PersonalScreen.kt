@@ -251,14 +251,11 @@ fun PersonalScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.monthlyBudget, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                      strings.budgetIsNotIncomeNote,
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
+                  Text(
+                    strings.monthlyBudget,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                  )
                   Button(
                     onClick = onEditMonthlyBudget,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -386,14 +383,11 @@ fun PersonalScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.savings, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                      strings.savingsNoDoubleCountNote,
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
+                  Text(
+                    strings.savings,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                  )
                   OutlinedButton(
                     onClick = onAddSavings,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -427,14 +421,11 @@ fun PersonalScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                      strings.debtSeparateNote,
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
+                  Text(
+                    strings.debtsAndReceivables,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                  )
                   OutlinedButton(
                     onClick = onAddDebt,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -616,11 +607,6 @@ fun PersonalScreen(
                     Text(strings.add)
                   }
                 }
-                Text(
-                  strings.savingsNoDoubleCountNote,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                   Column {
@@ -949,14 +935,12 @@ private fun DebtSummaryCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(strings.debtsAndReceivables, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text(
-            strings.debtSeparateNote,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Text(
+          strings.debtsAndReceivables,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
         Button(
           onClick = onAddDebt,
           contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),

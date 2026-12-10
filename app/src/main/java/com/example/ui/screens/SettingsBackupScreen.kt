@@ -68,6 +68,7 @@ import com.example.ui.viewmodel.HisabUiState
 fun SettingsBackupScreen(
   state: HisabUiState,
   onBack: () -> Unit,
+  onUserNameChange: (String) -> Unit,
   onLanguageChange: (AppLanguage) -> Unit,
   onThemeModeChange: (ThemeMode) -> Unit,
   onWeeklyOffDayChange: (Int) -> Unit,
@@ -87,6 +88,9 @@ fun SettingsBackupScreen(
   val strings = LocalStrings.current
   val lang = state.language
 
+  var nameInput by remember(state.settings.userName) {
+    mutableStateOf(state.settings.userName)
+  }
   var rateInput by remember(state.settings.benefitsRateBps) {
     mutableStateOf(MoneyMath.formatBpsForInput(state.settings.benefitsRateBps))
   }
@@ -120,6 +124,31 @@ fun SettingsBackupScreen(
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
+          }
+        }
+      }
+
+      // Your Name (Displayed on Dashboard Name Card when non-empty)
+      item {
+        SettingsCard(title = strings.yourNameSection) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            OutlinedTextField(
+              value = nameInput,
+              onValueChange = { nameInput = it },
+              placeholder = { Text(strings.yourNameHint) },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("settings_user_name_input"),
+            )
+            Button(
+              onClick = { onUserNameChange(nameInput.trim()) },
+              modifier = Modifier.height(52.dp).testTag("settings_user_name_save"),
+            ) {
+              Text(strings.updateName)
+            }
           }
         }
       }
